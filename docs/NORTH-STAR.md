@@ -4,11 +4,13 @@
 > VERIFY gate — never advance on a guess, only on real command output.
 > Deviations are allowed but must be recorded in the Decisions Log (§10) with a reason.
 
-- **Status:** BUILT + INSTALLED 2026-11-21 (plugin enabled, tools live, first build done).
-  Pending: user desktop-plugin toggle + confirmation of old-file deletions (see §10 log).
+- **Status:** BUILT + INSTALLED + OLD SETUP RETIRED (2026-11-21).
+  Plugin enabled, tools live, first build done, ~570 MB of redundant old files deleted.
+  Pending only: desktop Rescan/restart to copy the UI page (Electron-side action).
 - **Date:** 2026-11-21 (PKT)
-- **Build-phase home (TEMPORARY):** `~/Projects/test/video2solution/` — everything is built and unit-tested here first
-- **Final homes:** only after the whole pipeline is verified (§7 cutover)
+- **Build-phase home:** `~/Projects/test/video2solution/` — retired (temp dir removed).
+- **Final homes (achieved):** plugin repo `~/.hermes/plugins/video2solution/` (this file =
+  `docs/NORTH-STAR.md`), library `~/Projects/video2solution/library/`, builds `~/Projects/<name>/`.
 - **Owner:** devbilal. **Brain:** Hermes (this agent). No opencode. No n8n. No new daemons.
 
 ---
