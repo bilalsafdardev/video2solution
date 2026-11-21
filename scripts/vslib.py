@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+"""video2solution — shared library/status helpers. Stdlib only.
+
+Single source of truth per item = status.json. Atomic writes everywhere.
+Library root: $VS_LIBRARY or ~/Projects/video2solution/library.
+"""
+import json
+import os
+import re
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+
+DEFAULT_LIBRARY = Path(os.environ.get("VS_LIBRARY", str(Path.home() / "Projects" / "video2solution" / "library")))
+
+# State machine (Blueprint.md §3.1)
+STATES = ["queued", "ingesting", "understanding", "blueprint-ready",
+          "building", "verifying", "done", "archived", "failed"]
+DONE_STATES = {"understanding", "blueprint-ready", "building", "verifying", "done", "archived"}
+
+
+def now_iso():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def atomic_json_write(path: Path, data):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=str(path.parent), suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+            f.write("\n")
+        os.replace(tmp, str(path))
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
+def read_json(path: Path, default=None):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+def slugify(text: str, maxlen: int = 60) -> str:
+    text = re.sub(r"[^\w\s-]", "", str(text).lower())
+    text = re.sub(r"[\s_]+", "-", text).strip("-")
+    return text[:maxlen].rstrip("-") or "video"
+
+
+def trim_meta(raw: dict) -> dict:
+    """Raw yt-dlp -J dump (can be 700KB) -> <=10KB contract fields."""
+    desc = str(raw.get("description") or "")[:1500]
+    meta = {
+        "id": raw.get("id"),
+        "title": raw.get("title"),
+        "channel": raw.get("channel") or raw.get("uploader"),
+        "duration": raw.get("duration"),
+        "upload_date": raw.get("upload_date"),
+        "language": raw.get("language") or raw.get("default_audio_language"),
+        "tags": (raw.get("tags") or [])[:20],
+        "description": desc,
+        "webpage_url": raw.get("webpage_url"),
+        "availability": raw.get("availability"),
+    }
+    while len(json.dumps(meta, ensure_ascii=False)) > 10000 and meta["description"]:
+        meta["description"] = meta["description"][: len(meta["description"]) // 2]
+    return meta
+
+
+def load_status(item: Path) -> dict:
+    return read_json(Path(item) / "status.json", {}) or {}
+
+
+def set_state(item: Path, state: str, **extra):
+    item = Path(item)
+    st = load_status(item)
+    st.update(extra)
+    st["state"] = state
+    st["updated"] = now_iso()
+    hist = st.get("history", [])
+    hist.append({"state": state, "at": st["updated"]})
+    st["history"] = hist[-50:]
+    atomic_json_write(item / "status.json", st)
+    return st
+
+
+def find_by_video_id(library: Path, video_id: str):
+    """Idempotency: same video id -> same item dir. Never -1/-2 duplicates."""
+    library = Path(library)
+    if not library.is_dir():
+        return None
+    for child in sorted(library.iterdir()):
+        if not child.is_dir():
+            continue
+        st = load_status(child)
+        if st.get("video_id") == video_id:
+            return child
+        for sub in sorted(child.iterdir()) if child.is_dir() else []:
+            if sub.is_dir() and load_status(sub).get("video_id") == video_id:
+                return sub
+    return None
+
+
+def list_items(library: Path) -> list:
+    """Aggregate every status.json (top-level items + playlist children)."""
+    library = Path(library)
+    out = []
+    if not library.is_dir():
+        return out
+    for child in sorted(library.iterdir()):
+        if not child.is_dir() or child.name.startswith("."):
+            continue
+        st = load_status(child)
+        if st:
+            out.append(_row(child, st, None))
+        # playlist parent: children live one level down
+        for sub in sorted(child.iterdir()):
+            if sub.is_dir():
+                sst = load_status(sub)
+                if sst:
+                    out.append(_row(sub, sst, child.name))
+    out.sort(key=lambda r: r.get("updated") or "", reverse=True)
+    return out
+
+
+def _row(item: Path, st: dict, parent) -> dict:
+    return {
+        "slug": item.name,
+        "path": str(item),
+        "parent": parent,
+        "title": st.get("title") or item.name,
+        "video_id": st.get("video_id"),
+        "state": st.get("state", "queued"),
+        "track": st.get("track"),
+        "engine": st.get("engine"),
+        "transcript_lang": st.get("transcript_lang"),
+        "duration": st.get("duration"),
+        "updated": st.get("updated"),
+        "has_blueprint": (item / "BLUEPRINT.md").exists(),
+        "error": st.get("error"),
+    }
+
+
+def rollup_playlist(parent: Path):
+    """Refresh playlist.json child states + INDEX.md."""
+    parent = Path(parent)
+    pl = read_json(parent / "playlist.json")
+    if not pl:
+        return
+    counts = {}
+    lines = [f"# {pl.get('title', parent.name)} — playlist index", ""]
+    for ch in pl.get("children", []):
+        cdir = parent / ch["slug"]
+        st = load_status(cdir)
+        state = st.get("state", "queued")
+        ch["state"] = state
+        counts[state] = counts.get(state, 0) + 1
+        bp = "BLUEPRINT.md" if (cdir / "BLUEPRINT.md").exists() else "—"
+        lines.append(f"- **{ch.get('title', ch['slug'])}** — `{state}` — {bp}")
+    pl["counts"] = counts
+    pl["updated"] = now_iso()
+    atomic_json_write(parent / "playlist.json", pl)
+    (parent / "INDEX.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
