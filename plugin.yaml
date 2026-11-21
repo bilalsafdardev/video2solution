@@ -1,0 +1,19 @@
+name: video2solution
+version: 1.0.0
+description: >-
+  YouTube link -> concepts -> end-to-end solutions. Ingest videos/playlists
+  (captions / Groq whisper / offline voxtype), track per-item state, override
+  output tracks. Hermes itself writes blueprints and builds projects via the
+  bundled skill (video2solution:workflow). No opencode, no extra daemons.
+author: devbilal
+license: MIT
+tags:
+  - youtube
+  - learning
+  - automation
+  - pipeline
+provides_tools:
+  - vs_ingest
+  - vs_library
+  - vs_status
+  - vs_set_track

@@ -1,0 +1,7 @@
+{
+  "name": "video2solution",
+  "label": "Video2Solution",
+  "description": "YouTube link -> concepts -> end-to-end solutions. Library, ingest and status backend for the desktop page.",
+  "version": "1.0.0",
+  "api": "plugin_api.py"
+}
