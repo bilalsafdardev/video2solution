@@ -1,0 +1,4 @@
+library-seed/
+__pycache__/
+*.pyc
+.tmp/
