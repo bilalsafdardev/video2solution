@@ -37,4 +37,19 @@ Privacy labels: captions = fetched from YouTube, processed locally; groq = cloud
 
 ## Status
 
-Build phase. See Blueprint.md §5 for the SOP and §6 for acceptance criteria.
+Built + installed 2026-11-21. Plugin enabled (4 tools live), skill bundled as
+`video2solution:workflow`, first end-to-end build verified (bash-100-demo, 9/9 tests).
+
+## Pitfalls (learned during the build — do not regress)
+
+- **Never name a plugin module `tools.py` / `schemas.py`** — the gateway process already
+  owns a core `tools` module; plain imports resolve to core and registration silently
+  fails. Use unique names + explicit-path `importlib` loading (see `__init__.py`).
+  `hermes plugins doctor <id>` catches this; the isolated validator does NOT.
+- **Groq (Cloudflare) rejects the default `Python-urllib` User-Agent** with error 1010.
+  Always send a custom `User-Agent` header (see `groq_post`).
+- Groq's translations endpoint requires `whisper-large-v3` (turbo cannot translate).
+- Plugin tools/skills are frozen for an already-open session; verify new registrations
+  with a fresh `hermes chat --oneshot` or after the gateway's live reload.
+- The desktop half copies to `~/.hermes/desktop-plugins/` only on Rescan/restart/update —
+  editing `desktop/plugin.js` in place needs Capabilities → Plugins → Rescan.
