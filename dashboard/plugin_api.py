@@ -17,7 +17,7 @@ for p in (str(_HERE), str(_HERE / "scripts")):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-import tools as T  # noqa: E402
+import vs_tools as T  # noqa: E402
 import vslib as V  # noqa: E402
 
 router = APIRouter()

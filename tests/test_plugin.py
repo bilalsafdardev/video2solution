@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Unit tests for plugin handlers + REST routes (no network; live ingest proven in Step 2)."""
+"""Unit tests for plugin handlers + REST routes.
+
+Self-contained fixture library (no network, no coupling to live data).
+Live ingest was proven in Step 2 of the build SOP.
+"""
 import asyncio
 import json
 import os
@@ -14,31 +18,64 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "dashboard"))
 
-SEED = ROOT / "library-seed"
+import vslib as V  # noqa: E402
+
+
+def build_fixture() -> Path:
+    tmp = Path(tempfile.mkdtemp(prefix="vs-fix-"))
+    a = tmp / "bash-in-100-seconds-video1"
+    a.mkdir()
+    V.set_state(a, "blueprint-ready", video_id="video1", title="Bash in 100 Seconds",
+                engine="groq", track="build-spec", transcript_lang="en")
+    (a / "BLUEPRINT.md").write_text("# Test blueprint\n", encoding="utf-8")
+    (a / "transcript.md").write_text("[00:00] hello world\n", encoding="utf-8")
+    pl = tmp / "course-pl-PLx"
+    child = pl / "class-2-video2"
+    child.mkdir(parents=True)
+    V.set_state(child, "blueprint-ready", video_id="video2", title="Class 2",
+                track="study-notes", engine="legacy")
+    (child / "BLUEPRINT.md").write_text("# Class 2\n", encoding="utf-8")
+    V.atomic_json_write(pl / "playlist.json",
+                        {"id": "PLx", "title": "Course",
+                         "children": [{"video_id": "video2", "slug": "class-2-video2", "title": "Class 2"}]})
+    c = tmp / "urdu-python-video3"
+    c.mkdir()
+    V.set_state(c, "understanding", video_id="video3", title="Urdu Python",
+                engine="groq", transcript_lang="ur")
+    return tmp
 
 
 class TestTools(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        os.environ["VS_LIBRARY"] = str(SEED)
-        import tools
-        cls.T = tools
+        cls.SEED = build_fixture()
+        os.environ["VS_LIBRARY"] = str(cls.SEED)
+        import vs_tools
+        cls.T = vs_tools
+
+    @classmethod
+    def tearDownClass(cls):
+        os.environ.pop("VS_LIBRARY", None)
+        shutil.rmtree(cls.SEED, ignore_errors=True)
 
     def test_library_counts(self):
         r = json.loads(self.T.vs_library({}))
         self.assertTrue(r["ok"])
-        self.assertEqual(r["count"], 19)
+        self.assertEqual(r["count"], 3)
         r = json.loads(self.T.vs_library({"state": "blueprint-ready"}))
-        self.assertEqual(r["count"], 17)
+        self.assertEqual(r["count"], 2)
         r = json.loads(self.T.vs_library({"q": "bash in 100"}))
         self.assertEqual(r["count"], 1)
 
     def test_status_and_traversal(self):
-        r = json.loads(self.T.vs_status({"slug": "bash-in-100-seconds-I4EWvMFj37g"}))
+        r = json.loads(self.T.vs_status({"slug": "bash-in-100-seconds-video1"}))
         self.assertTrue(r["ok"])
         self.assertTrue(r["has_blueprint"])
         self.assertTrue(r["has_transcript"])
         self.assertEqual(r["status"]["engine"], "groq")
+        # playlist child resolvable by bare slug
+        r = json.loads(self.T.vs_status({"slug": "class-2-video2"}))
+        self.assertTrue(r["ok"])
         for bad in ("../../etc", "..", "a/b", ""):
             r = json.loads(self.T.vs_status({"slug": bad}))
             self.assertFalse(r["ok"])
@@ -49,7 +86,6 @@ class TestTools(unittest.TestCase):
             os.environ["VS_LIBRARY"] = str(tmp)
             item = tmp / "x-vid123"
             item.mkdir()
-            import vslib as V
             V.set_state(item, "understanding", video_id="vid123", title="X")
             r = json.loads(self.T.vs_set_track({"slug": "x-vid123", "track": "playbook"}))
             self.assertTrue(r["ok"])
@@ -58,7 +94,7 @@ class TestTools(unittest.TestCase):
             r = json.loads(self.T.vs_set_track({"slug": "x-vid123", "track": "bogus"}))
             self.assertFalse(r["ok"])
         finally:
-            os.environ["VS_LIBRARY"] = str(SEED)
+            os.environ["VS_LIBRARY"] = str(self.SEED)
             shutil.rmtree(tmp, ignore_errors=True)
 
     def test_ingest_requires_url(self):
@@ -75,6 +111,7 @@ class TestTools(unittest.TestCase):
         class Ctx:
             def register_tool(self, name, toolset, schema, handler):
                 calls["tools"].append((name, toolset))
+
             def register_skill(self, name, path):
                 calls["skills"].append(name)
 
@@ -82,29 +119,36 @@ class TestTools(unittest.TestCase):
         names = {n for n, _ in calls["tools"]}
         self.assertEqual(names, {"vs_ingest", "vs_library", "vs_status", "vs_set_track"})
         self.assertTrue(all(t == "video2solution" for _, t in calls["tools"]))
+        self.assertIn("workflow", calls["skills"])  # bundled skill registered
 
 
 class TestRest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        os.environ["VS_LIBRARY"] = str(SEED)
+        cls.SEED = build_fixture()
+        os.environ["VS_LIBRARY"] = str(cls.SEED)
         import plugin_api
         cls.API = plugin_api
+
+    @classmethod
+    def tearDownClass(cls):
+        os.environ.pop("VS_LIBRARY", None)
+        shutil.rmtree(cls.SEED, ignore_errors=True)
 
     def test_library_route(self):
         r = asyncio.run(self.API.library(state="blueprint-ready"))
         self.assertTrue(r["ok"])
-        self.assertEqual(r["count"], 17)
+        self.assertEqual(r["count"], 2)
 
     def test_blueprint_route(self):
-        r = asyncio.run(self.API.blueprint(slug="bash-in-100-seconds-I4EWvMFj37g"))
+        r = asyncio.run(self.API.blueprint(slug="bash-in-100-seconds-video1"))
         self.assertTrue(r["ok"])
         self.assertIn("#", r["markdown"])
         r = asyncio.run(self.API.blueprint(slug="nope"))
         self.assertFalse(r["ok"])
 
     def test_transcript_route(self):
-        r = asyncio.run(self.API.transcript(slug="bash-in-100-seconds-I4EWvMFj37g"))
+        r = asyncio.run(self.API.transcript(slug="bash-in-100-seconds-video1"))
         self.assertTrue(r["ok"])
         self.assertIn("[00:00]", r["markdown"])
 
@@ -119,7 +163,7 @@ class TestRest(unittest.TestCase):
             self.assertEqual(len(q["queue"]), 1)
             self.assertEqual(q["queue"][0]["instructions"], "focus on X")
         finally:
-            os.environ["VS_LIBRARY"] = str(SEED)
+            os.environ["VS_LIBRARY"] = str(self.SEED)
             shutil.rmtree(tmp, ignore_errors=True)
 
     def test_track_route(self):

@@ -11,7 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import vslib as V
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from tools import _resolve, _library  # noqa: E402
+from vs_tools import _resolve, _library  # noqa: E402
 
 
 def main():
