@@ -9,8 +9,8 @@ YouTube link (+ optional instructions + optional documents) → concepts → end
 solution. **You (Hermes) are the brain**: tools do the deterministic plumbing; you do
 the understanding, classification, blueprint writing, and building.
 
-Plugin dir: `~/.hermes/plugins/video2solution/` (build phase: `~/Projects/test/video2solution/`).
-Library: `~/Projects/video2solution/library/` (override: `$VS_LIBRARY`).
+Plugin dir: `~/.hermes/plugins/video2solution/` (tracked git install; private remote
+`bilalsafdardev/video2solution`). Library: `~/Projects/video2solution/library/` (override: `$VS_LIBRARY`).
 Scripts: `<plugin>/scripts/` — `ingest.py`, `state.py`, `vslib.py`.
 
 ## State machine (status.json per item — always keep it truthful)
