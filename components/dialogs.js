@@ -133,6 +133,35 @@ export function rerunDialog({step, instruction, batch=false}) {
   })
 }
 
+export function confirmPurge(count) {
+  return new Promise(resolve => {
+    const wrap = document.createElement('div')
+    wrap.className = 'modal-wrap'
+    // Static markup only; count is a number.
+    wrap.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="purge-title">
+      <h3 id="purge-title">Purge trash?</h3>
+      <p><b>${Number(count) || 0}</b> big/media file(s) older than 24 hours will be permanently deleted. Small text files stay.</p>
+      <div class="actions">
+        <button class="btn" data-act="cancel">Cancel</button>
+        <button class="btn danger" data-act="purge">Purge permanently</button>
+      </div>
+    </div>`
+    $('overlay-root').appendChild(wrap)
+    const cancel = wrap.querySelector('[data-act="cancel"]')
+    const purge = wrap.querySelector('[data-act="purge"]')
+    const previous = document.activeElement
+    const close = value => {
+      document.removeEventListener('keydown', onKey)
+      wrap.remove(); previous?.focus?.(); resolve(value)
+    }
+    const onKey = ev => { if (ev.key === 'Escape') close(false) }
+    document.addEventListener('keydown', onKey)
+    cancel.onclick = () => close(false)
+    purge.onclick = () => close(true)
+    cancel.focus()
+  })
+}
+
 export function badgeMenu(anchor) {
   const stages = Object.entries(S.badges.stages || {})
   const desc = {

@@ -98,7 +98,7 @@ workstream on `upgrade/manual-trash-live-ui`. `main` stays the recovery point.
 ### WS0 — Version control  ✅ DONE
 - `git init -b main`; `.gitignore` extended (`.env`, `data/`, `library/`, `trash/`,
   `node_modules/`, `dist/`, `__pycache__/`, `*.pyc`, `.DS_Store`, `*.log`, `*.tmp`).
-- Redacted a `gsk_` token found in `docs/NORTH-STAR.md` before the first commit.
+- Redacted a live Groq API token found in `docs/NORTH-STAR.md` before the first commit.
 - Normalized a nested git repo at `skills/prompt-master` (removed its `.git`, tracked
   the MIT-licensed files normally).
 - Baseline commit `67c1b33`; branch `upgrade/manual-trash-live-ui`.
@@ -168,7 +168,7 @@ polling; the open reader/drawer and scroll position are preserved.
 live-update architecture, frontend stack), `docs/USER-MANUAL.md` (final),
 `docs/UPGRADE-PLAN.md` (mark complete), `.env.example` (new env vars).
 
-**Acceptance**: every doc matches shipped behavior; `git grep gsk_` empty; suite green.
+**Acceptance**: every doc matches shipped behavior; no API-key prefixes anywhere in the tree; suite green.
 
 ---
 
@@ -191,7 +191,7 @@ live-update architecture, frontend stack), `docs/USER-MANUAL.md` (final),
 
 | Risk | Mitigation |
 |---|---|
-| Secret committed | `.env` ignored; `git grep gsk_` checked before every commit |
+| Secret committed | `.env` ignored; token-prefix scan checked before every commit |
 | Purge escapes `trash/` | resolve + `is_relative_to(trash)`; never follow symlinks |
 | Purge deletes user assets | big/media + age criteria; `library/` never scanned |
 | `/api/manual` path traversal | exact-path whitelist only |
@@ -204,7 +204,7 @@ live-update architecture, frontend stack), `docs/USER-MANUAL.md` (final),
 ## 8. Verification checklist
 
 - [ ] `git log --oneline` shows baseline → plan → manual → trash → live → Vue → docs.
-- [ ] `git status` clean; `git grep gsk_` empty; `.env` ignored.
+- [ ] `git status` clean; no token prefixes in the tree; `.env` ignored.
 - [ ] Suite green (currently 75 tests) plus new tests for manual, purge, SSE, assets.
 - [ ] Manual opens in-app; `GET /api/manual` works; no traversal.
 - [ ] Purge: dry-run changes nothing; real sweep removes only the eligible big file;

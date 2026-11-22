@@ -206,6 +206,21 @@ select { min-width:0; text-overflow:ellipsis; appearance:auto }
 .md-table th,.md-table td { border:1px solid var(--line); padding:6px 8px; text-align:left; vertical-align:top }
 .md-table th { background:var(--panel2) }
 
+/* trash drawer */
+.trash-drawer .panel { width:min(760px, 96vw) }
+.trash-scroll { overflow-y:auto }
+.trash-summary { display:flex; flex-wrap:wrap; gap:var(--space-3); align-items:baseline; margin-bottom:var(--space-3) }
+.trash-stat { display:flex; flex-direction:column; min-width:72px }
+.trash-stat b { font-size:var(--fs-md); font-weight:700 }
+.trash-stat span { color:var(--subtle); font-size:var(--fs-xs) }
+.trash-note { width:100%; color:var(--subtle); font-size:var(--fs-xs) }
+.trash-actions { display:flex; gap:var(--space-2); margin-bottom:var(--space-4) }
+.trash-h { margin:var(--space-3) 0 var(--space-2); font-size:var(--fs-xs); letter-spacing:.04em; text-transform:uppercase; color:var(--subtle) }
+.trash-list { display:flex; flex-direction:column; gap:6px }
+.trash-row { display:flex; flex-direction:column; gap:2px; border:1px solid var(--line); border-radius:var(--radius-sm); padding:6px 8px; background:var(--panel2) }
+.trash-name { font-size:var(--fs-sm); overflow-wrap:anywhere }
+.trash-meta { font-size:var(--fs-xs); color:var(--subtle) }
+
 /* menus + modal */
 .menu { position:fixed; z-index:50; background:var(--panel3); border:1px solid var(--line-strong); border-radius:var(--radius-md); padding:var(--space-1); min-width:210px; box-shadow:0 16px 40px #0009; animation:popIn var(--motion-base) ease-out both }
 .menu button { display:block; width:100%; text-align:left; border:0; background:transparent; color:var(--fg); padding:9px 10px; border-radius:var(--radius-sm); font-size:var(--fs-sm); min-height:36px }

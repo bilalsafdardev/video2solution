@@ -27,6 +27,7 @@ SCRIPTS = APP / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 import vslib as V  # noqa: E402
 import documents as D  # noqa: E402
+import trash as T  # noqa: E402
 
 LIB = V.DEFAULT_LIBRARY
 PORT = int(os.environ.get("V2S_PORT", "8765"))
@@ -35,6 +36,8 @@ MAX_BYTES = 50 * 1024 * 1024
 MAX_REQUEST_BYTES = MAX_BYTES + 1024 * 1024
 JOBS = {}
 JLOCK = threading.Lock()
+LAST_SWEEP = None
+NEXT_SWEEP = None
 
 
 def validate_upload_files(files):
@@ -410,6 +413,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(404, {"ok": False, "error": "manual not found"})
             return self.send_json(200, {"ok": True, "text": text,
                                         "path": "docs/USER-MANUAL.md"})
+        if u.path == "/api/trash":
+            cfg = T.settings()
+            data = T.listing()
+            data.update({"ok": True, "candidates": T.candidates(), "settings": cfg,
+                         "last_sweep": LAST_SWEEP, "next_sweep": NEXT_SWEEP})
+            return self.send_json(200, data)
         q = parse_qs(u.query)
         if u.path == "/api/jobs":
             return self.send_json(200, {"ok": True, "jobs": [job_view(j) for j in list(JOBS)]})
@@ -522,6 +531,18 @@ class Handler(BaseHTTPRequestHandler):
             hit_url = bool(url and find_item_by_url(url))
             docs = [d for h in hashes for d in D.list_documents() if d.get("sha256") == h]
             return self.send_json(200, {"ok": True, "duplicate_url": hit_url, "documents": docs})
+        if u.path == "/api/trash/purge":
+            body = self.body_json()
+            dry = bool(body.get("dry_run"))
+            if not dry and not body.get("confirm"):
+                return self.send_json(400, {"ok": False,
+                                            "error": "confirm: true is required"})
+            global LAST_SWEEP, NEXT_SWEEP
+            rows = T.sweep(dry_run=dry)
+            LAST_SWEEP = time.time()
+            NEXT_SWEEP = time.time() + max(60, T.settings()["interval_min"] * 60)
+            return self.send_json(200, {"ok": True, "dry_run": dry,
+                                        "count": len(rows), "removed": rows})
         if u.path == "/api/remove":
             body = self.body_json()
             slug = str(body.get("slug") or "")
@@ -531,6 +552,12 @@ class Handler(BaseHTTPRequestHandler):
             stamp = time.strftime("%Y%m%d-%H%M%S")
             dest = APP / "trash" / f"{stamp}-{item.name}"
             shutil.move(str(item), str(dest))
+            # Stamp the entry time so the purge grace period starts now, not at the
+            # source file's original mtime.
+            try:
+                os.utime(dest)
+            except OSError:
+                pass
             for d in D.list_documents():
                 if d.get("owner") == slug:
                     D.mark_removed(d["id"])
@@ -548,8 +575,31 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json(404, {"ok": False, "error": "unknown route"})
 
 
+def trash_sweep_loop():
+    """Background purge sweep. Errors are contained so the app never fails to boot."""
+    global LAST_SWEEP, NEXT_SWEEP
+    while True:
+        cfg = T.settings()
+        interval = max(60, cfg["interval_min"] * 60)
+        if cfg["enabled"]:
+            try:
+                T.sweep(dry_run=cfg["dry_run"])
+            except Exception as exc:  # noqa: BLE001 - never kill the app
+                print(f"[v2s] trash sweep failed: {exc}", flush=True)
+            LAST_SWEEP = time.time()
+        NEXT_SWEEP = time.time() + interval
+        time.sleep(interval)
+
+
+def start_trash_sweep():
+    if not T.settings()["enabled"]:
+        return
+    threading.Thread(target=trash_sweep_loop, daemon=True).start()
+
+
 if __name__ == "__main__":
     if not (SCRIPTS / "pipeline.py").is_file():
         sys.exit("ERROR: scripts/pipeline.py missing")
+    start_trash_sweep()
     print(f"video2solution → http://127.0.0.1:{PORT}  (Ctrl+C to stop)", flush=True)
     ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()

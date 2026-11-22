@@ -5,6 +5,7 @@ import { mountLibrary } from './components/library.js'
 import { mountReader } from './components/reader.js'
 import { confirmRemove, rerunDialog } from './components/dialogs.js'
 import { mountManual } from './components/manual.js'
+import { mountTrash } from './components/trash.js'
 import { onRefresh, onFinish, startPolling, jobsRefresh, stopRun, markStarted } from './components/jobs.js'
 
 const intake = mountIntake($('intake'), {run: runWorkflow})
@@ -15,6 +16,8 @@ makeWidths()
 const intakeDrawer = $('intakeDrawer'), readerDrawer = $('readerDrawer')
 const manualDrawer = $('manualDrawer')
 const manual = mountManual($('manual'))
+const trashDrawer = $('trashDrawer')
+const trash = mountTrash($('trash'))
 function openIntake() { intakeDrawer.classList.add('open'); intakeDrawer.setAttribute('aria-hidden','false') }
 function closeIntake() { intakeDrawer.classList.remove('open'); intakeDrawer.setAttribute('aria-hidden','true') }
 function openReader() { readerDrawer.classList.add('open'); readerDrawer.setAttribute('aria-hidden','false'); $('closeReader').classList.remove('hidden') }
@@ -29,13 +32,18 @@ function openManual() { manualDrawer.classList.add('open'); manualDrawer.setAttr
 function closeManual() { manualDrawer.classList.remove('open'); manualDrawer.setAttribute('aria-hidden','true') }
 $('openManual').onclick = openManual
 $('closeManual').onclick = closeManual
+function openTrash() { trashDrawer.classList.add('open'); trashDrawer.setAttribute('aria-hidden','false'); trash.open() }
+function closeTrash() { trashDrawer.classList.remove('open'); trashDrawer.setAttribute('aria-hidden','true') }
+$('openTrash').onclick = openTrash
+$('closeTrash').onclick = closeTrash
 $('newRun').onclick = openIntake
 $('closeIntake').onclick = closeIntake
 $('closeReader').onclick = closeReader
 manualDrawer.addEventListener('pointerdown', e => { if (e.target === manualDrawer) closeManual() })
+trashDrawer.addEventListener('pointerdown', e => { if (e.target === trashDrawer) closeTrash() })
 intakeDrawer.addEventListener('pointerdown', e => { if (e.target === intakeDrawer) closeIntake() })
 readerDrawer.addEventListener('pointerdown', e => { if (e.target === readerDrawer) closeReader() })
-document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeIntake(); closeReader(); closeManual() } })
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeIntake(); closeReader(); closeManual(); closeTrash() } })
 
 async function load() {
   const [lib, docs, badges] = await Promise.all([
