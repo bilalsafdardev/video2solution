@@ -1,5 +1,5 @@
 // Shared state and tiny helpers for all UI components.
-export const S = {
+const baseState = {
   items: [], docs: [], badges: { stages: {}, states: {} },
   current: null, activeTab: 'prompt', selectedFiles: [],
   hiddenVideos: new Set(), hiddenDocs: new Set(), hiddenPlaylists: new Set(),
@@ -7,6 +7,12 @@ export const S = {
   collapsed: new Set(), expanded: new Set(),
   query: '', jobs: [], jobId: null, finishedJob: null,
 }
+// With the vendored Vue build loaded, the store is reactive and the Vue library
+// surface re-renders itself. Without it (or before it loads) it stays a plain
+// object, so the vanilla UI keeps working unchanged.
+export const S = (typeof window !== 'undefined' && window.Vue && window.Vue.reactive)
+  ? window.Vue.reactive(baseState)
+  : baseState
 
 export const $ = id => document.getElementById(id)
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => (

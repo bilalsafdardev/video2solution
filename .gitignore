@@ -11,7 +11,7 @@ trash/
 # Build tooling (frontend)
 node_modules/
 dist/
-vendor/*.map
+vendor/**/*.map
 
 # Python
 __pycache__/

@@ -56,8 +56,11 @@ def static_asset_path(rel):
     parts = Path(rel).parts
     if ".." in parts or Path(rel).is_absolute():
         return None
+    js = Path(rel).suffix.lower() == ".js"
     allowed = rel in {"app.js", "style.css"} or (
-        len(parts) == 2 and parts[0] == "components" and Path(rel).suffix.lower() == ".js")
+        len(parts) == 2 and parts[0] == "components" and js) or (
+        # Vendored third-party builds (pinned, committed, no build step).
+        len(parts) == 3 and parts[0] == "vendor" and parts[1] == "vue" and js)
     if not allowed:
         return None
     path = (APP / rel).resolve()
