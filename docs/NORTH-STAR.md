@@ -602,6 +602,35 @@ children. The UI stacks its three panels at viewport widths of 1100px or below a
 keeps a minimum usable app width of 320px below 420px. The rule-based prompt
 extraction remains evidence-first; it is not a semantic language-model summarizer.
 
+### 11.14 Manual, trash purge, live updates and the Vue surface
+
+The user manual lives at `docs/USER-MANUAL.md` and is served read-only at
+`GET /api/manual`; the header **Manual** button opens it in a drawer. `docs/` is
+not reachable through `/static`, so the route cannot serve arbitrary paths.
+
+Removal moves an item folder to `trash/<timestamp>-<name>/` and stamps its entry
+time. A background sweep (`scripts/trash.py`, CLI `scripts/purge_trash.py`) runs
+only inside `APP/trash/`, never follows symlinks, and removes a regular file only
+when it has been in trash at least `V2S_TRASH_PURGE_HOURS` (default 24) **and** is
+at least `V2S_TRASH_PURGE_MIN_BYTES` (default 50 MiB) **or** carries a media
+extension. `library/`, `data/`, `.env` and the project root are never scanned.
+Every action is appended to `data/trash_purge.jsonl`; the header **Trash** drawer
+offers a dry run and a confirm-gated **Purge now**. Small `.md`/`.json` files are
+never eligible.
+
+The library updates live. `GET /api/events` (Server-Sent Events) pushes `job`,
+`library` and `trash` events; `components/live.js` listens and calls
+`jobsRefresh()`, which refreshes `/api/jobs` **and** `/api/library`. That second
+fetch is the load-bearing part: badge-only polling was why the UI needed a whole
+page refresh. If the stream is unavailable or drops, a 1.2 s poll takes over.
+
+The Library surface is rendered by **Vue 3.4.38**, vendored at
+`vendor/vue/vue.global.prod.js` (MIT, global build with the template compiler).
+There is no Node, npm or build step, and nothing is fetched at runtime. When
+`window.Vue` is absent, `app.js` mounts the original vanilla
+`components/library.js` instead, so removing `vendor/` degrades rather than
+breaks. `.env.example` is the committed environment template.
+
 ## 12. Plain-language system guide for an external auditor
 
 This section explains what the software does, what it does not do, where its files

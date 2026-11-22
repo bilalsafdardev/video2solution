@@ -36,6 +36,10 @@ ends in `-direct`.
 - Playlist dropdown groups children; playlist rows have rerun-all / hide / remove.
 - Badge chips filter by live stage; **What do the badges mean?** explains them.
 - Per-video checklist menu: select, hide, group, rerun step, remove.
+- **Live:** rows, badges and **■ Stop** update on their own — no page refresh
+  (Server-Sent Events with a 1.2 s polling fallback).
+- Header **Manual** opens the in-app manual; **Trash** opens the trash drawer with
+  a purge dry-run preview.
 - **Remove** asks for confirmation and moves the folder to `trash/`. Nothing is
   permanently deleted. Use **Show hidden** to restore hidden rows.
 - Document Library lists uploads by type (PDF, Word, Spreadsheet, Slides,
@@ -49,6 +53,13 @@ ends in `-direct`.
 - Whole-process and prompt-only reruns show the saved intention with **Use stored intention**, **Run with this intention**, and **Cancel**. Transcribe-only and documents-only reruns skip the dialog.
 - A custom intention is saved to the item before its rerun starts. Batch reruns can apply one custom intention to all selected items, or reuse each item's saved one.
 - Uploads are capped at **20 files / 50 MB total** at the picker, server, and ingest layers.
+- Long transcripts are extracted in **chunks** (automatic above 20,000 characters,
+  or tick **Deep extraction**): per-chunk `.md` evidence under `extractions/`, then
+  one compiled `PROMPT.md`. Re-running with the same instruction reuses the chunks;
+  a new instruction archives the old ones to `trash/` instead of reusing.
+- Prompt fallback chain: **Groq → OpenRouter** (free tier, if keyed) → deterministic
+  rule-based builder. Keys come only from the app's own `.env`; every call is
+  recorded (redacted) in `data/ai_calls.jsonl`.
 
 ## Layout
 
@@ -56,9 +67,16 @@ ends in `-direct`.
 |---|---|
 | `index.html` | shell only; loads external CSS + JS modules |
 | `style.scss` / `style.css` | source style file / served copy |
-| `app.js`, `components/` | component-based frontend |
+| `app.js`, `components/` | component-based frontend (vanilla ES modules) |
+| `components/vue-library.js` | Vue 3 library surface (used when `vendor/` loads) |
+| `vendor/vue/` | vendored Vue 3.4.38 global build — no build step, no CDN |
+| `components/live.js` | SSE (`/api/events`) client with polling fallback |
+| `components/manual.js`, `components/trash.js` | Manual and Trash drawers |
+| `docs/USER-MANUAL.md` | in-app manual source of truth (served at `/api/manual`) |
+| `docs/UPGRADE-PLAN.md` | WS0–WS5 plan, decisions and verification checklist |
+| `.env.example` | environment template — copy to `.env` |
 | `server.py` | local HTTP backend, job registry, static routes |
-| `scripts/` | `pipeline.py`, `ingest.py`, `documents.py`, `prompt_master.py`, `extract_intent.py`, `vslib.py` |
+| `scripts/` | `pipeline.py`, `ingest.py`, `documents.py`, `prompt_master.py`, `extract_intent.py`, `vslib.py`, `ai_client.py`, `chunk_extractor.py`, `document_builder.py`, `trash.py`, `purge_trash.py`, `classify.py`, `state.py` |
 | `library/` | all video/playlist items (moved inside this project) |
 | `data/` | `documents.json`, `records.json`, copied documents |
 | `trash/` | recoverable removals |
@@ -79,3 +97,7 @@ ends in `-direct`.
 - No external service or API was added for prompt creation; prompt-master is local.
 - Full rules and verification: `docs/NORTH-STAR.md` §11 and `CHANGELOG.md`.
 - Design references (Screenrove + Refcat, with sources and limits): `docs/DESIGN-REFERENCES.md`.
+- The frontend is **Vue 3, vendored** (no Node, no build step); the original vanilla
+  UI is an automatic fallback if `vendor/` is missing. The library updates live.
+- In-app manual: `docs/USER-MANUAL.md`, served at `/api/manual`. Upgrade history,
+  decisions and the verification checklist: `docs/UPGRADE-PLAN.md`.

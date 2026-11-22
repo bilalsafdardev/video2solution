@@ -1,6 +1,6 @@
 # Upgrade Plan — manual, trash purge, live UI, frontend stack
 
-Status: **IN PROGRESS**
+Status: **COMPLETE** — all five workstreams shipped on branch `upgrade/manual-trash-live-ui`.
 Branch: `upgrade/manual-trash-live-ui`
 Baseline commit: `67c1b33` (on `main`) — the known-good recovery point.
 
@@ -103,7 +103,7 @@ workstream on `upgrade/manual-trash-live-ui`. `main` stays the recovery point.
   the MIT-licensed files normally).
 - Baseline commit `67c1b33`; branch `upgrade/manual-trash-live-ui`.
 
-### WS1 — User manual
+### WS1 — User manual  ✅ DONE (`62d6b6c`)
 **Files**
 - `docs/USER-MANUAL.md` (new) — source of truth.
 - `server.py` — `GET /api/manual` returns that exact file's text (404 if missing).
@@ -121,7 +121,7 @@ config env vars; troubleshooting (413, 429, cancelled runs); "outputs are `.md` 
 **Acceptance**: `GET /api/manual` returns the file; the header button opens the drawer;
 no console errors; the route cannot serve arbitrary paths.
 
-### WS2 — Trash handling + 24 h big-file purge
+### WS2 — Trash handling + 24 h big-file purge  ✅ DONE (`c990036`)
 **Files**
 - `scripts/trash.py` (new) — criteria, dry-run, audit log.
 - `scripts/purge_trash.py` (new) — CLI with `--dry-run`.
@@ -139,7 +139,7 @@ symlink; `mtime` older than `V2S_TRASH_PURGE_HOURS`; and (size ≥
 by a dry run; a small `.md` in trash survives; `library/`, `data/`, `.env` untouched; a
 symlink pointing into `library/` is skipped; audit log line written.
 
-### WS3 — Live UI (the actual refresh fix)
+### WS3 — Live UI (the actual refresh fix)  ✅ DONE (`1530ee4`)
 **Files**
 - `server.py` — `GET /api/events` (`text/event-stream`), subscriber queues, publish
   helper called from `start_job`, job watch, stop, and library mutations.
@@ -152,18 +152,21 @@ symlink pointing into `library/` is skipped; audit log line written.
 completion, failure and cancellation all surface live; killing the stream falls back to
 polling; the open reader/drawer and scroll position are preserved.
 
-### WS4 — Frontend framework migration (Vue 3, vendored)
-**Files**
-- `vendor/vue.global.prod.js` (new, committed).
-- `static_asset_path` extended to allow exactly `vendor/vue.global.prod.js`.
-- `components/vue/*` (new) — one panel at a time: library, intake, reader, manual, trash.
-- `app.js` — mount Vue when the vendor file is present; otherwise keep the vanilla UI.
-- `tests/test_frontend_assets.py` (new) — vendor asset servable; vanilla fallback intact.
+### WS4 — Frontend framework migration (Vue 3, vendored)  ✅ DONE (`ab6b505`)
+**Files (as shipped)**
+- `vendor/vue/vue.global.prod.js` (new, committed) — Vue 3.4.38 global build, MIT.
+- `static_asset_path` extended to allow exactly `vendor/vue/*.js`.
+- `components/vue-library.js` (new) — the Library surface. `intake`, `reader`,
+  `manual` and `trash` stay vanilla and can migrate later.
+- `components/shared.js` — the store `S` becomes reactive when Vue is present.
+- `app.js` — mounts Vue when the vendor build loaded; otherwise the vanilla UI.
+- `tests/test_static_assets.py` (new) — vendor asset servable; traversal still 404.
 
-**Acceptance**: the Vue UI renders the same panels; responsive checks still pass at
-320–1366 px; no console errors; the app still works if `vendor/` is absent.
+**Acceptance**: the Vue library renders identically to the vanilla list; responsive
+checks still pass at 320–1366 px; no console errors; the app still works if
+`vendor/` is absent.
 
-### WS5 — Documentation update
+### WS5 — Documentation update  ✅ DONE
 **Files**: `README.md`, `docs/Design Guide.md` (new sections: manual, trash policy,
 live-update architecture, frontend stack), `docs/USER-MANUAL.md` (final),
 `docs/UPGRADE-PLAN.md` (mark complete), `.env.example` (new env vars).
@@ -203,15 +206,15 @@ live-update architecture, frontend stack), `docs/USER-MANUAL.md` (final),
 
 ## 8. Verification checklist
 
-- [ ] `git log --oneline` shows baseline → plan → manual → trash → live → Vue → docs.
-- [ ] `git status` clean; no token prefixes in the tree; `.env` ignored.
-- [ ] Suite green (currently 75 tests) plus new tests for manual, purge, SSE, assets.
-- [ ] Manual opens in-app; `GET /api/manual` works; no traversal.
-- [ ] Purge: dry-run changes nothing; real sweep removes only the eligible big file;
+- [x] `git log --oneline` shows baseline → plan → manual → trash → live → Vue → docs.
+- [x] `git status` clean; no token prefixes in the tree; `.env` ignored.
+- [x] Suite green (**100 tests**) plus new tests for manual, purge, SSE, assets.
+- [x] Manual opens in-app; `GET /api/manual` works; no traversal.
+- [x] Purge: dry-run changes nothing; real sweep removes only the eligible big file;
       `library/`, `data/`, `.env` untouched; symlink attack blocked; log written.
-- [ ] Live: a run updates the row with no reload; failure/cancel surface; fallback works.
-- [ ] Vue UI renders; responsive checks pass; vanilla fallback works without `vendor/`.
-- [ ] Docs updated and consistent.
+- [x] Live: a run updates the row with no reload; failure/cancel surface; fallback works.
+- [x] Vue UI renders; responsive checks pass; vanilla fallback works without `vendor/`.
+- [x] Docs updated and consistent.
 
 ---
 

@@ -1,6 +1,6 @@
 # video2solution — User Manual
 
-_Last updated: 2026-11-22. This manual describes the app as it actually behaves.
+_Last updated: 2026-11-23. This manual describes the app as it actually behaves.
 It is also reachable from the header: **Manual**._
 
 ---
@@ -15,13 +15,26 @@ Everything runs locally. There is no account, no cloud, and no daemon. A run is
 cancellable at any stage, and every stage writes its state to `status.json` so a
 stop never leaves a half-state.
 
+The **Library** is rendered with **Vue 3**, served from a build vendored at
+`vendor/vue/vue.global.prod.js` — **no Node, no npm install, no build step**.
+Intake, reader, manual and trash are still the original vanilla components and can
+migrate later. If the vendored file is ever missing, the app falls back to the
+vanilla library, so the page still works.
+
+The library updates **live**. The server pushes events over `GET /api/events`
+(Server-Sent Events); the browser re-renders only what changed, with no page
+refresh. If that stream is unavailable or drops, a 1.2 s poll takes over, so the
+UI never depends on the push channel being healthy.
+
 ---
 
 ## 2. Requirements
 
 - **Python 3**
 - **`yt-dlp`**, **`ffmpeg`**, **`markitdown`** on `PATH`
-- **`.env`** in the project root with your Groq key (optional — see §11)
+- **`.env`** in the project root with your Groq key (optional — see §12)
+- **Nothing else.** The Vue build is committed under `vendor/`; there is no
+  Node/npm step and nothing is fetched from a CDN at runtime.
 
 Start it with `./start.sh` or `python3 server.py`, then open
 `http://127.0.0.1:8765`.
@@ -103,6 +116,10 @@ blueprint-ready → building → verifying → done` (plus `archived`, `failed`)
 - **Search** filters by title.
 - Click a row to open the **Reader** (Prompt / Transcript / Files).
 - Per-item menu: select, hide, group, **rerun steps**, **remove**.
+- **Live:** rows, badges and the header **■ Stop** button update on their own — no
+  page refresh. Header **Manual** and **Trash** open their drawers.
+- **Trash** drawer: what is in `trash/`, which files the 24 h purge would remove,
+  plus **Dry run** and **Purge now** (confirmation required). See §9.
 
 ### Retry vs Rerun
 
@@ -215,6 +232,10 @@ but very long sources are still summarized rather than reproduced verbatim.
 |---|---|---|
 | `V2S_PORT` | `8765` | Server port |
 | `VS_LIBRARY` | `./library` | Library root |
+| `GROQ_API_KEY` | — | Groq key (read only from the app's own `.env`) |
+| `OPENROUTER_API_KEY` | — | Optional free-tier fallback key |
+| `V2S_AI_MODEL` | `openai/gpt-oss-120b` | Groq model |
+| `V2S_OPENROUTER_MODEL` | `nvidia/nemotron-3-ultra-550b-a55b:free` | OpenRouter fallback model |
 | `V2S_TPM_BUDGET` | `6000` | Client-side Groq tokens/min budget |
 | `V2S_TRASH_PURGE_ENABLED` | `true` | Enable the background purge |
 | `V2S_TRASH_PURGE_HOURS` | `24` | Age threshold |
@@ -247,3 +268,27 @@ Copy `.env.example` to `.env` and fill in only what you need.
   `data/trash_purge.jsonl`.
 - The project is a **git repository**; `main` is the known-good recovery point and
   upgrades live on a branch. `git checkout main` returns to the pre-upgrade state.
+
+---
+
+## 15. HTTP API
+
+The UI talks to these local endpoints. Nothing is exposed beyond this machine.
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/library` | Library rows + counts |
+| `GET` | `/api/documents` · `/api/document?id=` | Document library list / converted text |
+| `GET` | `/api/badges` | Stage and state label maps |
+| `GET` | `/api/manual` | This manual's raw Markdown |
+| `GET` | `/api/trash` | Trash listing, purge candidates, last/next sweep |
+| `GET` | `/api/jobs` · `/api/job?id=` | Job list / one job |
+| `GET` | `/api/events` | **SSE stream** — `job`, `library`, `trash` events |
+| `GET` | `/api/item?slug=` · `/api/blueprint` · `/api/transcript` · `/api/prompt` · `/api/file` | Item detail and artifacts |
+| `POST` | `/api/run` · `/api/ingest` · `/api/upload` | Start a run / ingest |
+| `POST` | `/api/retry` · `/api/rerun` · `/api/duplicate` | Resume or re-run |
+| `POST` | `/api/remove` · `/api/job/stop` · `/api/stop` | Move to `trash/` · stop a job |
+| `POST` | `/api/trash/purge` | Requires `{"confirm": true}`; `{"dry_run": true}` previews |
+
+`docs/` is **not** reachable through `/static`; the manual is served only by the
+exact `/api/manual` route.

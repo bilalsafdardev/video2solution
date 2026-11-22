@@ -261,3 +261,43 @@ Earlier entries (2026-11-21) were recovered from the session build record; the
 - UI, server, and ingest now agree on 20 files / 50 MB of file payload. Multipart framing is allowed separately, and the server rejects oversized file payloads.
 - Updated README and North-Star §11 with the compact prompt and rerun behavior.
 - Verification: `python3 -m unittest discover -s tests -v` → 25 passed; Python and ES-module syntax checks passed; `style.scss` and `style.css` match. Browser checks passed for prompt-rerun modal stage/read-only field, cancel/reuse/edit choices, 375px overflow, and 50 MB / 20-file picker boundaries. No job was submitted. The existing foreground server stayed running and still has its pre-change backend loaded, so live API behavior needs a user-controlled restart to verify end to end.
+
+## 2026-11-23 — manual, trash purge, live UI, Vue frontend (WS0–WS5)
+
+- `git init` on branch `main`, baseline commit `67c1b33`; upgrade work on branch
+  `upgrade/manual-trash-live-ui`. `.gitignore` excludes `.env`, `library/`, `data/`,
+  `trash/`; `skills/prompt-master/.git` removed so the vendored skill tracks as
+  plain files. A live token prefix found in `docs/NORTH-STAR.md` was redacted.
+- **WS1 — user manual** (`62d6b6c`): `docs/USER-MANUAL.md`, served read-only at
+  `GET /api/manual`; header **Manual** button opens it in a drawer. `docs/` stays
+  unreachable through `/static`.
+- **WS2 — trash purge** (`c990036`): `scripts/trash.py` + `scripts/purge_trash.py`.
+  Only `APP/trash/`, regular files, symlinks never followed; eligible when
+  age-in-trash ≥ 24 h **and** (≥ 50 MiB **or** media extension). `library/`, `data/`,
+  `.env` and the project root are never scanned. Audit at `data/trash_purge.jsonl`;
+  header **Trash** drawer with dry-run preview and confirm-gated **Purge now**.
+  `os.utime` stamps entry time on removal so the age clock is time-in-trash.
+- **WS3 — live updates** (`1530ee4`): `GET /api/events` (SSE) pushes `job`,
+  `library` and `trash` events; `components/live.js` listens and calls
+  `jobsRefresh()`, which now refreshes `/api/jobs` **and** `/api/library` — the
+  second fetch was the root cause of "the UI needs a whole page refresh". A 1.2 s
+  poll takes over if the stream drops. `protocol_version = HTTP/1.1` and
+  `Content-Length` set on JSON/static responses for keep-alive safety.
+- **WS4 — Vue 3** (`ab6b505`): Vue 3.4.38 global build vendored at
+  `vendor/vue/vue.global.prod.js` (MIT); `components/vue-library.js` renders the
+  Library, `components/shared.js` makes the store reactive when Vue is present, and
+  `app.js` falls back to the vanilla `components/library.js` when `window.Vue` is
+  absent. No Node, no npm, no build step, no runtime CDN.
+- **WS5 — documentation** (this commit): `.env.example` added; `docs/USER-MANUAL.md`
+  gains Vue/live notes, config rows and an HTTP API table; `docs/UPGRADE-PLAN.md`
+  marked complete with per-workstream hashes and a ticked checklist;
+  `docs/Design Guide.md` gains §10 (shipped operational surface); `README.md`
+  updated; `docs/NORTH-STAR.md` gains §11.14; `CHANGELOG.md` updated.
+- Verification: `python3 -m unittest discover -s tests` → **100 passed**;
+  `py_compile scripts/*.py server.py` OK; `node --input-type=module --check` on
+  `app.js` + `components/*.js` OK; `style.css` identical to `style.scss`; token
+  scan clean. Browser (headless Chromium): manual drawer renders; trash drawer shows
+  listing + eligible count; Vue Library renders 21 rows with 0 console errors; a
+  published `library` event flipped a row `Ready` → `Failed` with the error line and
+  no page reload; with `/static/vendor/vue/*` blocked the vanilla fallback rendered
+  the same row; horizontal overflow 0 at 1366/1100/600/420/320 px.

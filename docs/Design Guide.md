@@ -140,3 +140,41 @@ Section labels (`WORKFLOW`, `SOURCE`, `ADDITIONAL FILES`) should be *meta*-weigh
 | Up-to-date library docs while coding (HTMX, Alpine, yt-dlp, markitdown APIs) | Context7 MCP | Already present in your other agent setup — reduces hallucinated API usage |
 | Repeatable manual-workflow testing | Hermes's `workflow-record` plugin (record once, replay via `/learn`) | Useful for the "interrupt mid-ingest, rerun, confirm no duplicates" resumability tests already in your SOP |
 | Source control / backup | `gh` CLI (already set up) | No change needed |
+
+## 10. Shipped operational surface (2026-11-23)
+
+Descriptive record of what WS0–WS5 of `docs/UPGRADE-PLAN.md` actually shipped. The
+binding rules remain §2; nothing here overrides them.
+
+### 10.1 Frontend
+- **Vue 3.4.38**, global build vendored at `vendor/vue/vue.global.prod.js` (MIT).
+  No Node, no npm, no build step, no runtime CDN fetch. `app.js` mounts the Vue
+  library surface when `window.Vue` is present and otherwise uses the vanilla
+  `components/library.js` — deleting `vendor/` degrades gracefully instead of
+  breaking the page.
+- **Live updates:** `GET /api/events` (Server-Sent Events) pushes `job`, `library`
+  and `trash` events; `components/live.js` listens and calls `jobsRefresh()`. If the
+  stream is unavailable or drops, a 1.2 s poll takes over.
+  `jobsRefresh()` refreshing `/api/library` is load-bearing: badge-only polling was
+  the root cause of "the UI needs a whole page refresh".
+
+### 10.2 HTTP endpoints
+- **Read:** `/api/library`, `/api/documents`, `/api/document`, `/api/badges`,
+  `/api/manual`, `/api/trash`, `/api/jobs`, `/api/job`, `/api/item`,
+  `/api/blueprint`, `/api/transcript`, `/api/prompt`, `/api/file`, `/api/events`.
+- **Mutate:** `/api/run`, `/api/ingest`, `/api/upload`, `/api/retry`, `/api/rerun`,
+  `/api/duplicate`, `/api/remove`, `/api/job/stop`, `/api/stop`, `/api/trash/purge`.
+- `/api/trash/purge` requires `{"confirm": true}`; `{"dry_run": true}` only reports.
+- `docs/` is **not** reachable through `/static`; `/api/manual` is an exact-path
+  route that returns `docs/USER-MANUAL.md`.
+
+### 10.3 Environment
+`.env.example` is the authoritative template. The app reads only its own `.env`:
+`GROQ_API_KEY`, `OPENROUTER_API_KEY`, `V2S_AI_MODEL`, `V2S_OPENROUTER_MODEL`,
+`V2S_TPM_BUDGET`, `V2S_PORT`, `VS_LIBRARY`, `V2S_TRASH_PURGE_*`.
+
+### 10.4 Trash purge
+Only `APP/trash/`, regular files, never symlinks. Eligible when age-in-trash ≥
+`V2S_TRASH_PURGE_HOURS` **and** (size ≥ `V2S_TRASH_PURGE_MIN_BYTES` **or** a media
+extension). `library/`, `data/`, `.env` and the project root are never scanned.
+Every action is appended to `data/trash_purge.jsonl`.
