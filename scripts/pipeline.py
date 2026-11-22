@@ -1,0 +1,310 @@
+#!/usr/bin/env python3
+"""Workflow orchestrator for video2solution.
+
+Workflow A: URL -> transcript -> instruction + documents -> executable prompt.
+Workflow B: instruction + documents -> executable prompt (no transcription).
+
+Stages are written to status.json after every step, so a stop never leaves a
+half-state. The prompt-master block is local, stand-alone, and optional.
+"""
+import argparse
+import json
+import os
+import signal
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+from pathlib import Path
+
+SCRIPTS = Path(__file__).resolve().parent
+sys.path.insert(0, str(SCRIPTS))
+import vslib as V          # noqa: E402
+import ingest as I         # noqa: E402
+import documents as D      # noqa: E402
+import extract_intent as X # noqa: E402
+import document_builder as DB # noqa: E402
+
+APP_ROOT = V.APP_ROOT
+RECORDS = APP_ROOT / "data" / "records.json"
+CURRENT = {"item": None, "library": None}
+
+
+def now():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def load_records():
+    if RECORDS.is_file():
+        try:
+            return json.loads(RECORDS.read_text(encoding="utf-8"))
+        except ValueError:
+            pass
+    return {"records": []}
+
+
+def save_records(data):
+    RECORDS.parent.mkdir(parents=True, exist_ok=True)
+    RECORDS.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def record(slug, **fields):
+    data = load_records()
+    rows = data.setdefault("records", [])
+    row = next((r for r in rows if r.get("slug") == slug), None)
+    if not row:
+        row = {"slug": slug, "created": now()}
+        rows.append(row)
+    row.update(fields)
+    row["updated"] = now()
+    save_records(data)
+    return row
+
+
+def stop_handler(signum, frame):
+    raise KeyboardInterrupt()
+
+
+signal.signal(signal.SIGTERM, stop_handler)
+signal.signal(signal.SIGINT, stop_handler)
+
+
+def save_instruction(item, instruction):
+    V.atomic_write_text(item / "instruction.txt", instruction)
+
+
+def simple_prompt(item, instruction, workflow, docs=(), target="AI agent", deep=False):
+    return DB.build(item, instruction, docs, target, workflow, deep=deep)
+
+
+def _pm_result(meta, default_engine="rule"):
+    return {"engine": meta.get("engine", default_engine),
+            "intent": meta.get("intent"), "prompt": "PROMPT.md",
+            "ai_error": meta.get("ai_error"),
+            "extraction_engine": meta.get("extraction_engine"),
+            "chunks": meta.get("chunks")}
+
+
+def run_prompt_master(item, instruction, docs, target, enabled, workflow="A", deep=False):
+    if not enabled:
+        text, meta = DB.build_meta(item, instruction, docs, target, workflow, deep=deep)
+        if not DB.is_complete(text):
+            raise RuntimeError("deliverable failed the completion check — not marked ready")
+        V.atomic_write_text(item / "PROMPT.md", text)
+        return _pm_result(meta)
+    cmd = [sys.executable, str(SCRIPTS / "prompt_master.py"),
+           "--item", str(item), "--instruction", str(item / "instruction.txt"),
+           "--target", target, "--workflow", workflow, "--out", "PROMPT.md"]
+    if deep:
+        cmd.append("--deep")
+    if docs:
+        cmd += ["--docs", *map(str, docs)]
+    import subprocess
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+    if p.returncode != 0:
+        raise RuntimeError(f"prompt-master failed: {p.stderr[-400:]}")
+    meta = {}
+    for line in reversed(p.stdout.strip().splitlines()):
+        try:
+            meta = json.loads(line)
+            break
+        except ValueError:
+            continue
+    return _pm_result(meta, default_engine="prompt-master")
+
+
+def process_one(url, instruction, workflow, engine, docs, use_pm, target,
+                step, force, library, playlist_mode, deep=False):
+    library = Path(library)
+    duplicate = False
+    if workflow == "A" and url:
+        meta = I.yt_meta(url)
+        vid = meta.get("id")
+        existing = V.find_by_video_id(library, vid) if vid else None
+        if step in ("all", "transcribe"):
+            completed = bool(existing and V.load_status(existing).get("state") in V.DONE_STATES)
+            duplicate = bool(completed and not force)
+            if duplicate:
+                item = existing
+                V.set_state(item, V.load_status(item).get("state", "understanding"),
+                            stage="documents" if step == "all" else "transcribing",
+                            workflow="A", duplicate="video-url", error=None)
+                result = {"ok": True, "slug": item.name, "duplicate": True,
+                          "reason": "already transcribed — redo with force"}
+            else:
+                res = I.ingest_single(url, library, engine=engine, instructions=instruction,
+                                      force=force, attachments=(), meta=meta)
+                if not res.get("ok"):
+                    return res
+                item = library / res["slug"]
+                V.set_state(item, res["state"], stage="transcribing", workflow="A",
+                            duplicate=False, error=None)
+                result = {"ok": True, "slug": item.name, "duplicate": False, "engine": res.get("engine")}
+            if step == "transcribe":
+                record(item.name, workflow="A", stage="transcribing", url=url, removed=False)
+                return result
+        else:
+            # Step rerun (documents / prompt): reuse the existing transcript, never re-ingest.
+            if not existing:
+                return {"ok": False, "error": "no transcribed item found for this URL"}
+            item = existing
+            result = {"ok": True, "slug": item.name, "duplicate": False, "step": step}
+    else:
+        slug = f"{V.slugify(instruction[:60])}-direct"
+        item = library / slug
+        item.mkdir(parents=True, exist_ok=True)
+        duplicate = (item / "instruction.txt").is_file() and not force
+        V.set_state(item, "queued", stage="documents", workflow="B",
+                    url=None, instructions=instruction, removed=False)
+        result = {"ok": True, "slug": item.name, "duplicate": duplicate,
+                  "reason": "same instruction already exists — redo with force" if duplicate else None}
+        if step == "transcribe":
+            return result
+
+    CURRENT["item"] = item
+    item.mkdir(parents=True, exist_ok=True)
+    save_instruction(item, instruction)
+
+    if step in ("all", "documents"):
+        entries, dup_docs, registered = [], [], []
+        for doc in docs:
+            entry, dup = D.register(doc, owner=item.name, force=force)
+            registered.append(entry)
+            entries.append({"id": entry["id"], "name": entry["name"], "type": entry["type"]})
+            if dup:
+                dup_docs.append(entry["id"])
+        converted = []
+        for entry in registered:
+            converted_path = entry.get("converted")
+            if converted_path:
+                path = Path(converted_path)
+                if not path.is_absolute():
+                    path = APP_ROOT / path
+                if path.is_file():
+                    converted.append(str(path))
+        V.set_state(item, "understanding", stage="documents", workflow=workflow,
+                    documents=entries, duplicate_docs=dup_docs,
+                    duplicate=duplicate or bool(dup_docs), error=None)
+        result.update({"documents": entries, "duplicate_docs": dup_docs})
+        if step == "documents":
+            record(item.name, workflow=workflow, stage="documents", url=url, removed=False)
+            return result
+
+    if step in ("all", "prompt"):
+        if step == "prompt":
+            converted = []
+            saved_ids = {entry.get("id") for entry in V.load_status(item).get("documents", [])}
+            for entry in D.list_documents():
+                converted_path = entry.get("converted")
+                if entry.get("id") in saved_ids and converted_path:
+                    path = Path(converted_path)
+                    if not path.is_absolute():
+                        path = APP_ROOT / path
+                    if path.is_file():
+                        converted.append(str(path))
+        pm = run_prompt_master(item, instruction, converted, target, use_pm, workflow, deep)
+        state_fields = {"prompt": pm["prompt"], "error": None, "deep": bool(deep)}
+        if pm.get("chunks"):
+            state_fields["chunks_done"] = pm["chunks"].get("chunks_done")
+            state_fields["chunks_total"] = pm["chunks"].get("chunks_total")
+            state_fields["extraction_engine"] = pm.get("extraction_engine")
+        V.set_state(item, "blueprint-ready", stage="ready", workflow=workflow, **state_fields)
+        result.update({"prompt": pm["prompt"], "prompt_engine": pm["engine"],
+                       "prompt_ai_error": pm.get("ai_error"),
+                       "extraction_engine": pm.get("extraction_engine"),
+                       "chunks": pm.get("chunks"), "state": "ready"})
+
+    record(item.name, workflow=workflow, stage="ready", url=url,
+           instruction=instruction[:300], removed=False)
+    return result
+
+
+def run(args):
+    library = Path(args.library)
+    library.mkdir(parents=True, exist_ok=True)
+    if args.is_playlist and I.is_playlist_url(args.url):
+        pl = I.yt_playlist(args.url)
+        entries = pl.get("entries") or []
+        if not entries:
+            return {"ok": False, "error": "playlist has no readable entries"}
+        playlist_slug = f"{V.slugify(pl.get('title') or 'playlist')}-pl-{pl.get('id') or 'unknown'}"
+        parent = library / playlist_slug
+        parent.mkdir(parents=True, exist_ok=True)
+        children = []
+        for entry in entries:
+            video_id = entry.get("id")
+            video_url = entry.get("url") or f"https://www.youtube.com/watch?v={video_id}"
+            if not str(video_url).startswith("http"):
+                video_url = f"https://www.youtube.com/watch?v={video_url}"
+            child_slug = f"{V.slugify(entry.get('title') or video_id)}-{video_id or 'unknown'}"
+            child = parent / child_slug
+            child.mkdir(parents=True, exist_ok=True)
+            if not V.load_status(child):
+                V.set_state(child, "queued", video_id=video_id, title=entry.get("title"),
+                            duration=entry.get("duration"), url=video_url)
+            children.append({"video_id": video_id, "title": entry.get("title"),
+                             "url": video_url, "slug": child_slug,
+                             "state": V.load_status(child).get("state", "queued")})
+        V.atomic_json_write(parent / "playlist.json", {
+            "id": pl.get("id"), "title": pl.get("title"), "url": args.url,
+            "children": children, "created": now(),
+        })
+
+        def payload(entry):
+            video_id = entry.get("id")
+            url = entry.get("url") or f"https://www.youtube.com/watch?v={video_id}"
+            if not str(url).startswith("http"):
+                url = f"https://www.youtube.com/watch?v={url}"
+            return dict(url=url, instruction=args.instruction or entry.get("title", ""),
+                        workflow=args.workflow, engine=args.engine, docs=args.docs,
+                        use_pm=args.use_prompt_master, target=args.target, step=args.step,
+                        force=args.force, library=parent, playlist_mode=args.playlist_mode,
+                        deep=getattr(args, "deep", False))
+
+        if args.playlist_mode == "sequential":
+            results = [process_one(**payload(entry)) for entry in entries]
+        else:
+            with ThreadPoolExecutor(max_workers=3) as pool:
+                results = list(pool.map(lambda entry: process_one(**payload(entry)), entries))
+        V.rollup_playlist(parent)
+        return {"ok": all(result.get("ok") for result in results), "playlist": True,
+                "slug": parent.name, "path": str(parent), "count": len(results),
+                "results": results}
+    return process_one(args.url, args.instruction, args.workflow, args.engine,
+                       args.docs, args.use_prompt_master, args.target, args.step,
+                       args.force, library, args.playlist_mode, getattr(args, "deep", False))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--url", default="")
+    ap.add_argument("--instruction", required=True)
+    ap.add_argument("--workflow", choices=["A", "B"], default="A")
+    ap.add_argument("--engine", default="auto")
+    ap.add_argument("--docs", nargs="*", default=[])
+    ap.add_argument("--use-prompt-master", action="store_true")
+    ap.add_argument("--target", default="AI agent")
+    ap.add_argument("--step", choices=["all", "transcribe", "documents", "prompt"], default="all")
+    ap.add_argument("--playlist-mode", choices=["parallel", "sequential"], default="parallel")
+    ap.add_argument("--is-playlist", action="store_true")
+    ap.add_argument("--deep", action="store_true",
+                    help="chunked extraction into per-chunk .md evidence, then compile")
+    ap.add_argument("--force", action="store_true")
+    ap.add_argument("--library", default=str(V.DEFAULT_LIBRARY))
+    args = ap.parse_args()
+    try:
+        result = run(args)
+    except KeyboardInterrupt:
+        item = CURRENT.get("item")
+        if item:
+            V.set_state(item, "failed", stage="cancelled", error="stopped by user", retryable=True)
+        result = {"ok": False, "cancelled": True, "slug": item.name if item else None}
+    except Exception as exc:
+        item = CURRENT.get("item")
+        if item:
+            V.set_state(item, "failed", stage="failed", error=str(exc)[:500], retryable=True)
+        result = {"ok": False, "error": str(exc)[:500]}
+    print(json.dumps(result, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

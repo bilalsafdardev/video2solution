@@ -1,0 +1,23 @@
+# Secrets and local config — never commit
+.env
+.env.*
+!.env.example
+
+# User data and derived artifacts — regenerable, bulky, or private
+library/
+data/
+trash/
+
+# Build tooling (frontend)
+node_modules/
+dist/
+vendor/*.map
+
+# Python
+__pycache__/
+*.pyc
+
+# OS / editor / scratch
+.DS_Store
+*.log
+*.tmp

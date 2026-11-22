@@ -1,0 +1,540 @@
+#!/usr/bin/env python3
+"""video2solution — local on-demand mini-app backend.
+
+One project directory. No daemon, no cloud, no auth. Jobs are cancellable.
+Adds Workflow A/B pipeline, stage badges, document library, duplicate detection,
+recoverable Remove (moves to trash/), and static component serving.
+"""
+import hashlib
+import json
+import mimetypes
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from email.parser import BytesParser
+from email.policy import default as email_policy
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlparse
+
+APP = Path(__file__).resolve().parent
+SCRIPTS = APP / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+import vslib as V  # noqa: E402
+import documents as D  # noqa: E402
+
+LIB = V.DEFAULT_LIBRARY
+PORT = int(os.environ.get("V2S_PORT", "8765"))
+MAX_FILES = 20
+MAX_BYTES = 50 * 1024 * 1024
+MAX_REQUEST_BYTES = MAX_BYTES + 1024 * 1024
+JOBS = {}
+JLOCK = threading.Lock()
+
+
+def validate_upload_files(files):
+    if len(files) > MAX_FILES:
+        return f"max {MAX_FILES} files"
+    if sum(len(payload) for _, payload in files) > MAX_BYTES:
+        return "attachments exceed 50 MB cap"
+    return None
+
+
+def static_asset_path(rel):
+    """Return an app asset only; never expose library or project data via /static."""
+    parts = Path(rel).parts
+    if ".." in parts or Path(rel).is_absolute():
+        return None
+    allowed = rel in {"app.js", "style.css"} or (
+        len(parts) == 2 and parts[0] == "components" and Path(rel).suffix.lower() == ".js")
+    if not allowed:
+        return None
+    path = (APP / rel).resolve()
+    try:
+        path.relative_to(APP.resolve())
+    except ValueError:
+        return None
+    if rel.startswith("components/"):
+        try:
+            path.relative_to((APP / "components").resolve())
+        except ValueError:
+            return None
+    return path if path.is_file() else None
+
+
+def item_file_path(item, rel):
+    """Resolve a listed item file without allowing traversal or symlink escape."""
+    if not rel or Path(rel).is_absolute() or ".." in Path(rel).parts:
+        return None
+    root = Path(item).resolve()
+    path = (root / rel).resolve()
+    try:
+        path.relative_to(root)
+    except ValueError:
+        return None
+    return path if path.is_file() else None
+
+
+def document_text_path(entry):
+    """Return only a registered conversion inside the managed document store."""
+    converted = entry.get("converted")
+    if not converted:
+        return None
+    path = (APP / converted).resolve()
+    root = D.DOCS_DIR.resolve()
+    try:
+        path.relative_to(root)
+    except ValueError:
+        return None
+    return path if path.is_file() else None
+
+
+def find_item(slug):
+    if not slug or "/" in slug or "\\" in slug or ".." in slug:
+        return None
+    direct = LIB / slug
+    if direct.is_dir():
+        return direct
+    for child in sorted(LIB.iterdir()):
+        nested = child / slug
+        if child.is_dir() and nested.is_dir():
+            return nested
+    return None
+
+
+def find_item_by_url(url):
+    if not url:
+        return None
+    for child in sorted(LIB.iterdir()):
+        if not child.is_dir() or child.name in V.RESERVED_DIRS:
+            continue
+        if V.load_status(child).get("url") == url:
+            return child
+        for sub in sorted(child.iterdir()):
+            if sub.is_dir() and V.load_status(sub).get("url") == url:
+                return sub
+    return None
+
+
+def item_files(item):
+    out = []
+    for folder in ("inputs", "attachments"):
+        d = item / folder
+        if d.is_dir():
+            out += [{"name": p.name, "bytes": p.stat().st_size,
+                     "path": f"{folder}/{p.name}"} for p in sorted(d.iterdir()) if p.is_file()]
+    for name in ("PROMPT.md", "transcript.md", "BLUEPRINT.md"):
+        p = item / name
+        if p.is_file():
+            out.append({"name": name, "bytes": p.stat().st_size, "path": name})
+    return out
+
+
+def make_job_id(url, slug=None):
+    return slug or "j-" + hashlib.sha1((url or str(time.time())).encode()).hexdigest()[:10]
+
+
+def job_view(jid):
+    with JLOCK:
+        job = JOBS.get(jid)
+        if not job:
+            return None
+        data = {k: job.get(k) for k in
+                ("id", "state", "url", "slug", "cancelled", "started", "finished", "result")}
+        data["log"] = job["lines"][-12:]
+    if not data["slug"] and data.get("url"):
+        item = find_item_by_url(data["url"])
+        if item:
+            data["slug"] = item.name
+            with JLOCK:
+                job["slug"] = item.name
+    return data
+
+
+def mark_cancelled(url):
+    item = find_item_by_url(url)
+    if not item:
+        return
+    st = V.load_status(item)
+    if st.get("state") in ("queued", "ingesting", "understanding"):
+        V.set_state(item, "failed", stage="cancelled", error="stopped by user", retryable=True)
+
+
+def watch_job(jid):
+    with JLOCK:
+        job = JOBS[jid]
+    proc = job["proc"]
+    lines = []
+    for raw in proc.stdout:
+        line = raw.rstrip()
+        lines.append(line)
+        with JLOCK:
+            job["lines"] = (job["lines"] + [line])[-30:]
+    rc = proc.wait()
+    result = None
+    for line in reversed(lines):
+        if line.lstrip().startswith("{"):
+            try:
+                result = json.loads(line)
+                break
+            except ValueError:
+                continue
+    if job.get("cleanup"):
+        shutil.rmtree(job["cleanup"], ignore_errors=True)
+    if job.get("cancelled"):
+        state = "cancelled"
+    elif result and result.get("ok"):
+        state = "done"
+    else:
+        state = "failed"
+        if not result:
+            result = {"ok": False, "error": f"pipeline exited {rc} without a result"}
+    with JLOCK:
+        job.update(state=state, result=result, finished=time.time())
+        if result and result.get("slug"):
+            job["slug"] = result["slug"]
+    if state == "cancelled":
+        mark_cancelled(job.get("url"))
+    with JLOCK:
+        for k in [k for k, v in JOBS.items() if v.get("finished") and time.time() - v["finished"] > 3600]:
+            JOBS.pop(k, None)
+
+
+def build_command(fields, attachments, script, force):
+    cmd = [sys.executable, str(SCRIPTS / script)]
+    if script == "pipeline.py":
+        cmd += ["--instruction", str(fields.get("instruction") or fields.get("instructions") or "")]
+        for key, flag in (("url", "--url"), ("workflow", "--workflow"), ("engine", "--engine"),
+                          ("target", "--target"), ("step", "--step"),
+                          ("playlist_mode", "--playlist-mode")):
+            if fields.get(key):
+                cmd += [flag, str(fields[key])]
+        if fields.get("deep"):
+            cmd.append("--deep")
+        for key, flag in (("use_prompt_master", "--use-prompt-master"),
+                          ("is_playlist", "--is-playlist")):
+            if str(fields.get(key, "")).lower() in ("1", "true", "on", "yes"):
+                cmd.append(flag)
+        if attachments:
+            cmd += ["--docs", *attachments]
+    else:
+        url = str(fields.get("url") or "").strip()
+        if not url.startswith("http"):
+            return None
+        cmd.append(url)
+        if fields.get("engine"):
+            cmd += ["--engine", str(fields["engine"])]
+        if fields.get("instructions"):
+            cmd += ["--instructions", str(fields["instructions"])]
+        if attachments:
+            cmd += ["--attach", *attachments]
+    if force or str(fields.get("force", "")).lower() in ("1", "true", "on", "yes"):
+        cmd.append("--force")
+    return cmd
+
+
+def start_job(fields, files=(), slug=None, force=False, script="ingest.py"):
+    key = str(fields.get("url") or fields.get("instruction") or fields.get("instructions") or time.time())
+    if script == "pipeline.py":
+        if not (fields.get("url") or fields.get("instruction") or fields.get("instructions")):
+            return {"ok": False, "error": "a URL or instruction is required"}
+    elif not key.startswith("http"):
+        return {"ok": False, "error": "a valid YouTube URL is required"}
+    jid = make_job_id(key, slug)
+    with JLOCK:
+        running = JOBS.get(jid)
+        if running and running["state"] == "running":
+            return {"ok": False, "error": "a run for this item is already active", "job": jid}
+    cleanup = None
+    attachments = []
+    if files:
+        cleanup = tempfile.mkdtemp(prefix="v2s-upload-")
+        for name, payload in files:
+            path = Path(cleanup) / Path(name).name
+            path.write_bytes(payload)
+            attachments.append(str(path))
+    cmd = build_command(fields, attachments, script, force)
+    if not cmd:
+        if cleanup:
+            shutil.rmtree(cleanup, ignore_errors=True)
+        return {"ok": False, "error": "invalid command"}
+    try:
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                text=True, bufsize=1, start_new_session=True)
+    except OSError as exc:
+        if cleanup:
+            shutil.rmtree(cleanup, ignore_errors=True)
+        return {"ok": False, "error": f"could not start pipeline: {exc}"}
+    job = {"id": jid, "url": str(fields.get("url") or ""), "slug": slug, "state": "running",
+           "cancelled": False, "started": time.time(), "finished": None, "proc": proc,
+           "lines": [], "result": None, "cleanup": cleanup}
+    with JLOCK:
+        JOBS[jid] = job
+    threading.Thread(target=watch_job, args=(jid,), daemon=True).start()
+    return {"ok": True, "job": jid, "state": "running", "url": job["url"], "slug": slug}
+
+
+def stop_job(jid):
+    with JLOCK:
+        job = JOBS.get(jid)
+        if not job and jid:
+            job = next((j for j in JOBS.values() if j.get("slug") == jid), None)
+        if not job or job["state"] != "running":
+            return {"ok": False, "error": "no active run to stop"}
+        job["cancelled"] = True
+        pid = job["proc"].pid
+    try:
+        os.killpg(os.getpgid(pid), signal.SIGTERM)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+    def hard_kill():
+        time.sleep(4)
+        try:
+            os.killpg(os.getpgid(pid), signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+    threading.Thread(target=hard_kill, daemon=True).start()
+    return {"ok": True, "job": job["id"], "state": "stopping"}
+
+
+def retry_fields(slug):
+    item = find_item(slug)
+    if not item:
+        return None
+    st = V.load_status(item)
+    intake = V.read_json(item / "intake.json", {}) or {}
+    instr_file = item / "instruction.txt"
+    instruction = instr_file.read_text(encoding="utf-8") if instr_file.is_file() else intake.get("instructions", "")
+    step = "prompt" if (item / "transcript.md").is_file() else "all"
+    return {"url": intake.get("url") or st.get("url") or "", "instruction": instruction,
+            "instructions": instruction, "workflow": st.get("workflow", "A"),
+            "engine": intake.get("engine_requested") or st.get("engine") or "auto",
+            "deep": bool(st.get("deep")), "step": step}
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, fmt, *args):
+        print(f"[v2s] {fmt % args}", flush=True)
+
+    def send_json(self, code, data):
+        body = json.dumps(data, ensure_ascii=False).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def body_json(self):
+        length = int(self.headers.get("Content-Length", 0))
+        return json.loads(self.rfile.read(length) or b"{}")
+
+    def parse_multipart(self):
+        ctype = self.headers.get("Content-Type", "")
+        if "multipart/form-data" not in ctype or "boundary=" not in ctype:
+            raise ValueError("multipart/form-data required")
+        length = int(self.headers.get("Content-Length", 0))
+        if length > MAX_REQUEST_BYTES:
+            raise ValueError("request too large (50 MB files plus multipart overhead)")
+        ctype = ctype.split("boundary=", 1)[1].strip().strip('"')
+        raw = b"MIME-Version: 1.0\r\nContent-Type: multipart/form-data; boundary=\"" + ctype.encode() + b"\"\r\n\r\n" + self.rfile.read(length)
+        msg = BytesParser(policy=email_policy).parsebytes(raw)
+        fields, files = {}, []
+        for part in msg.iter_parts():
+            name = part.get_param("name", header="content-disposition")
+            filename = part.get_filename()
+            if not name:
+                continue
+            payload = part.get_payload(decode=True) or b""
+            if filename:
+                files.append((Path(filename).name, payload))
+            else:
+                fields[name] = payload.decode("utf-8", "replace")
+        return fields, files
+
+    def do_GET(self):
+        u = urlparse(self.path)
+        if u.path == "/":
+            body = (APP / "index.html").read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if u.path.startswith("/static/"):
+            rel = unquote(u.path[len("/static/"):])
+            path = static_asset_path(rel)
+            if not path:
+                return self.send_json(404, {"ok": False, "error": "not found"})
+            body = path.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", mimetypes.guess_type(path.name)[0] or "text/plain")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if u.path == "/api/library":
+            rows = V.list_items(LIB)
+            return self.send_json(200, {"ok": True, "items": rows, "count": len(rows)})
+        if u.path == "/api/documents":
+            return self.send_json(200, {"ok": True, "documents": D.list_documents()})
+        if u.path == "/api/document":
+            doc_id = parse_qs(u.query).get("id", [""])[0]
+            entry = next((d for d in D.list_documents() if d.get("id") == doc_id), None)
+            path = document_text_path(entry) if entry else None
+            if not path:
+                return self.send_json(404, {"ok": False, "error": "converted document text not found"})
+            return self.send_json(200, {"ok": True, "id": doc_id,
+                                        "text": path.read_text(encoding="utf-8", errors="replace")[:500000]})
+        if u.path == "/api/badges":
+            return self.send_json(200, {"ok": True, "stages": V.STAGE_LABELS,
+                                        "states": {s: s.replace("-", " ").title() for s in V.STATES}})
+        q = parse_qs(u.query)
+        if u.path == "/api/jobs":
+            return self.send_json(200, {"ok": True, "jobs": [job_view(j) for j in list(JOBS)]})
+        if u.path == "/api/job":
+            data = job_view(q.get("id", [""])[0])
+            return self.send_json(200 if data else 404, data or {"ok": False, "error": "job not found"})
+        slug = q.get("slug", [""])[0]
+        item = find_item(slug)
+        if u.path == "/api/item":
+            if not item:
+                return self.send_json(404, {"ok": False, "error": "item not found"})
+            st = V.load_status(item)
+            instruction_path = item / "instruction.txt"
+            instruction = instruction_path.read_text(encoding="utf-8") if instruction_path.is_file() else ""
+            return self.send_json(200, {"ok": True, "slug": slug, "files": item_files(item),
+                                        "instruction": instruction,
+                                        "state": st.get("state"), "stage": st.get("stage"),
+                                        "workflow": st.get("workflow"), "url": st.get("url"),
+                                        "prompt": st.get("prompt"), "error": st.get("error"),
+                                        "duplicate": st.get("duplicate"), "retryable": st.get("retryable", False)})
+        if u.path in ("/api/blueprint", "/api/transcript", "/api/prompt"):
+            name = {"blueprint": "BLUEPRINT.md", "transcript": "transcript.md",
+                    "prompt": "PROMPT.md"}[u.path.rsplit("/", 1)[-1]]
+            path = item / name if item else None
+            if not path or not path.is_file():
+                return self.send_json(404, {"ok": False, "error": "not found"})
+            return self.send_json(200, {"ok": True, "text": path.read_text(encoding="utf-8")[:500000]})
+        if u.path == "/api/file":
+            rel = q.get("path", [""])[0]
+            allowed = rel in ("PROMPT.md", "transcript.md", "BLUEPRINT.md") or (
+                "/" in rel and rel.split("/")[0] in ("inputs", "attachments"))
+            path = item_file_path(item, rel) if item and allowed else None
+            if not path:
+                return self.send_json(404, {"ok": False, "error": "file not found"})
+            body = path.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", mimetypes.guess_type(path.name)[0] or "application/octet-stream")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        self.send_json(404, {"ok": False, "error": "unknown route"})
+
+    def do_POST(self):
+        u = urlparse(self.path)
+        if u.path in ("/api/ingest", "/api/run", "/api/upload"):
+            ctype = self.headers.get("Content-Type", "")
+            if "multipart/form-data" in ctype:
+                try:
+                    fields, files = self.parse_multipart()
+                except Exception as exc:
+                    return self.send_json(400, {"ok": False, "error": str(exc)})
+            else:
+                fields, files = self.body_json(), []
+            upload_error = validate_upload_files(files)
+            if upload_error:
+                return self.send_json(400, {"ok": False, "error": upload_error})
+            script = "pipeline.py" if u.path == "/api/run" else "ingest.py"
+            res = start_job(fields, files, script=script)
+            if res.get("ok") and files:
+                res["uploaded"] = [{"name": n, "bytes": len(b)} for n, b in files]
+            return self.send_json(200 if res.get("ok") else 400, res)
+        if u.path in ("/api/job/stop", "/api/stop"):
+            body = self.body_json()
+            return self.send_json(200, stop_job(str(body.get("id") or body.get("job") or "")))
+        if u.path == "/api/retry":
+            body = self.body_json()
+            slug = str(body.get("slug") or "")
+            fields = retry_fields(slug)
+            if not fields:
+                return self.send_json(404, {"ok": False, "error": "item has no stored instruction/URL"})
+            fields["step"] = body.get("step") or fields.get("step") or "all"
+            res = start_job(fields, slug=slug, force=False, script="pipeline.py")
+            return self.send_json(200 if res.get("ok") else 400, res)
+        if u.path == "/api/rerun":
+            body = self.body_json()
+            slugs = body.get("batch") or [body.get("slug")]
+            step = str(body.get("step", "all"))
+            has_override = "instruction" in body or "intention" in body
+            override = body.get("instruction", body.get("intention"))
+            if has_override and not str(override or "").strip():
+                return self.send_json(400, {"ok": False, "error": "instruction cannot be empty"})
+            results = []
+            for slug in slugs:
+                fields = retry_fields(str(slug))
+                if not fields:
+                    results.append({"slug": slug, "ok": False, "error": "not found"})
+                    continue
+                fields["step"] = step
+                if has_override:
+                    item = find_item(str(slug))
+                    if not item:
+                        results.append({"slug": slug, "ok": False, "error": "item not found"})
+                        continue
+                    instruction = str(override)
+                    try:
+                        (item / "instruction.txt").write_text(instruction, encoding="utf-8")
+                    except OSError as exc:
+                        results.append({"slug": slug, "ok": False, "error": f"could not save instruction: {exc}"})
+                        continue
+                    fields["instruction"] = instruction
+                    fields["instructions"] = instruction
+                results.append(start_job(fields, slug=str(slug), force=bool(body.get("force")),
+                                       script="pipeline.py"))
+            return self.send_json(200, {"ok": any(r.get("ok") for r in results), "jobs": results})
+        if u.path == "/api/duplicate":
+            body = self.body_json()
+            url = str(body.get("url") or "")
+            hashes = [str(h) for h in body.get("hashes", [])]
+            hit_url = bool(url and find_item_by_url(url))
+            docs = [d for h in hashes for d in D.list_documents() if d.get("sha256") == h]
+            return self.send_json(200, {"ok": True, "duplicate_url": hit_url, "documents": docs})
+        if u.path == "/api/remove":
+            body = self.body_json()
+            slug = str(body.get("slug") or "")
+            item = find_item(slug)
+            if not item:
+                return self.send_json(404, {"ok": False, "error": "item not found"})
+            stamp = time.strftime("%Y%m%d-%H%M%S")
+            dest = APP / "trash" / f"{stamp}-{item.name}"
+            shutil.move(str(item), str(dest))
+            for d in D.list_documents():
+                if d.get("owner") == slug:
+                    D.mark_removed(d["id"])
+            red = APP / "data" / "records.json"
+            if red.is_file():
+                try:
+                    data = json.loads(red.read_text(encoding="utf-8"))
+                    for r in data.get("records", []):
+                        if r.get("slug") == slug:
+                            r["removed"] = True
+                    red.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+                except ValueError:
+                    pass
+            return self.send_json(200, {"ok": True, "slug": slug, "moved_to": str(dest.relative_to(APP))})
+        self.send_json(404, {"ok": False, "error": "unknown route"})
+
+
+if __name__ == "__main__":
+    if not (SCRIPTS / "pipeline.py").is_file():
+        sys.exit("ERROR: scripts/pipeline.py missing")
+    print(f"video2solution → http://127.0.0.1:{PORT}  (Ctrl+C to stop)", flush=True)
+    ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
