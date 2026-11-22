@@ -14,6 +14,7 @@
   <span class="pill live">local · on demand</span>
   <div class="spacer"></div>
   <span class="pill" id="count" role="status" aria-live="polite">loading…</span>
+  <button class="btn" id="openManual" type="button">Manual</button>
   <button class="btn" id="newRun" type="button">＋ New run</button>
   <button class="btn danger hidden" id="stopRun" aria-label="Stop active run">■ Stop</button>
   <button class="btn hidden" id="closeReader" aria-label="Close reader">✕ Close</button>
@@ -29,6 +30,10 @@
 </div>
 <div class="drawer reader-drawer" id="readerDrawer" aria-hidden="true">
   <section class="panel reader" id="reader"></section>
+</div>
+<div class="drawer manual-drawer" id="manualDrawer" aria-hidden="true">
+  <button class="drawer-close" id="closeManual" type="button" aria-label="Close manual">✕</button>
+  <section class="panel manual" id="manual"></section>
 </div>
 
 <div id="overlay-root"></div>

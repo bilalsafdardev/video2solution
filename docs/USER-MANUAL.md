@@ -1,0 +1,249 @@
+# video2solution — User Manual
+
+_Last updated: 2026-11-22. This manual describes the app as it actually behaves.
+It is also reachable from the header: **Manual**._
+
+---
+
+## 1. What it does
+
+`video2solution` turns a YouTube link (and/or uploaded files) plus one instruction
+into a single reviewed Markdown document (`PROMPT.md`) that you can hand to any AI
+agent or keep in an Obsidian vault.
+
+Everything runs locally. There is no account, no cloud, and no daemon. A run is
+cancellable at any stage, and every stage writes its state to `status.json` so a
+stop never leaves a half-state.
+
+---
+
+## 2. Requirements
+
+- **Python 3**
+- **`yt-dlp`**, **`ffmpeg`**, **`markitdown`** on `PATH`
+- **`.env`** in the project root with your Groq key (optional — see §11)
+
+Start it with `./start.sh` or `python3 server.py`, then open
+`http://127.0.0.1:8765`.
+
+> Keys live only in `.env` (mode 600, git-ignored). The app never reads another
+> tool's config, and never puts a key in chat, logs, or committed files.
+
+---
+
+## 3. Quick start
+
+1. Click **＋ New run**.
+2. Choose a **Workflow** (A or B — see §4).
+3. Paste a **YouTube URL** (Workflow A only).
+4. Write an **Instruction** — what you want done with the material.
+5. Pick a **Transcript engine** (Workflow A only).
+6. Optionally drop **files** (PDF, Word, Excel, slides, images, notes).
+7. Optionally set the **Options** (§5).
+8. Click **Run workflow**.
+
+A duplicate check runs first; if it finds a possible duplicate you can **Redo
+anyway**.
+
+Use **■ Stop** in the header to cancel at any stage.
+
+---
+
+## 4. Workflows
+
+| | Workflow A | Workflow B |
+|---|---|---|
+| Input | YouTube URL (+ optional files) | Instruction + files only |
+| Steps | transcribe → documents → prompt | documents → prompt |
+| Use when | you have a video/playlist | you already have documents |
+
+Workflow B skips video entirely, so no URL is required.
+
+---
+
+## 5. Intake fields
+
+| Field | Meaning |
+|---|---|
+| **Workflow** | A (video) or B (documents only) |
+| **YouTube URL** | Video or playlist link (required for A) |
+| **Instruction** | Required. What the output should do |
+| **Transcript engine** | `auto` (captions → Groq → offline), `captions only (free)`, `Groq`, `Groq → English`, `offline` |
+| **Files** | Up to **20 files / 50 MB total**, parsed locally with MarkItDown |
+| **Use prompt-master** | Optional local adapter for the prompt stage |
+| **Input is a playlist** | Reveals playlist mode |
+| **Playlist mode** | `parallel` (up to 3 at once) or `sequential` (1-by-1) |
+| **Hermes-flavored prompt** | Opt-in; default output is agent-agnostic |
+| **Deep extraction (chunked)** | Long videos: per-chunk `.md` evidence, then compile (auto-on above 20,000 chars) |
+
+---
+
+## 6. Stages and status badges
+
+| Stage | Badge | Meaning |
+|---|---|---|
+| `queued` | Queued | Waiting to start |
+| `transcribing` | Transcribing | Fetching captions / transcribing audio |
+| `documents` | Documents | Converting attachments |
+| `prompting` | Building prompt | Synthesizing `PROMPT.md` |
+| `ready` | Ready | Finished; output is on disk |
+| `failed` | Failed | Stopped with an error (often retryable) |
+| `cancelled` | Stopped | You pressed Stop |
+| `removed` | Removed | Moved to `trash/` |
+
+The internal state machine is `queued → ingesting → understanding →
+blueprint-ready → building → verifying → done` (plus `archived`, `failed`).
+
+---
+
+## 7. Library
+
+- **Filters:** All / Active / Ready / Failed, plus type, category (long / short /
+  courses / playlists), and playlist.
+- **Search** filters by title.
+- Click a row to open the **Reader** (Prompt / Transcript / Files).
+- Per-item menu: select, hide, group, **rerun steps**, **remove**.
+
+### Retry vs Rerun
+
+| | Retry | Rerun |
+|---|---|---|
+| Purpose | Continue a failed run | Re-run an item |
+| Transcript | Reused if present (skips re-transcription) | Reused unless forced |
+| Instruction | Kept | Optionally overridden |
+| Batch | Single item | Can target a whole playlist |
+
+Neither re-downloads a transcript that already exists, so a retry does not hit the
+rate limits again.
+
+---
+
+## 8. Files
+
+Each item folder can contain:
+
+| File | What it is |
+|---|---|
+| `transcript.md` | The transcript (one per item) |
+| `PROMPT.md` | The final deliverable |
+| `BLUEPRINT.md` | Blueprint output |
+| `instruction.txt` | Your instruction |
+| `meta.json`, `status.json` | Metadata and stage state |
+| `extractions/` | Chunk evidence for deep extraction (intermediate) |
+| `inputs/`, `attachments/` | Your uploaded files |
+
+**Outputs are `.md` only** — a guide, a directive, a note, or a prompt, shaped by
+the instruction. Nothing else is written as a deliverable.
+
+Uploaded files and converted text are kept in a managed store; nothing is uploaded
+anywhere.
+
+---
+
+## 9. Trash and the 24-hour purge
+
+**Remove** never deletes. It moves the whole item folder to
+`trash/<timestamp>-<name>/`, and marks the record removed. You can restore it by
+moving the folder back into `library/`.
+
+Because big files can accumulate there, an automatic purge runs **only inside
+`trash/`**:
+
+- **Age:** older than `V2S_TRASH_PURGE_HOURS` (default **24 h**).
+- **Size/type:** at least `V2S_TRASH_PURGE_MIN_BYTES` (default **50 MB**) **or** a
+  media extension (`.mp4 .mkv .webm .mov .avi .m4a .mp3 .wav .ogg .opus .flac .aac`).
+- **Scope:** regular files under `trash/` only. Never `library/`, `data/`, `.env`,
+  or the project root. Symlinks are never followed.
+- **Safety:** every purge is written to `data/trash_purge.jsonl` (path, bytes, age,
+  reason). The UI offers a **dry-run preview** and a **Purge now** button that
+  requires confirmation.
+
+Small files (`.md`, `.json`) in trash are **not** purged.
+
+> Uploads over 50 MB are rejected before they reach disk, and YouTube audio never
+> persists (it is downloaded to a scratch dir and deleted after extraction). The
+> purge is a defensive net for files that do end up in trash.
+
+---
+
+## 10. Limits and guarantees
+
+| Limit | Value |
+|---|---|
+| Upload cap | 20 files / 50 MB total |
+| Transcript chunk size | 24 MB per Groq audio call |
+| Groq free-tier TPM | 8000 tokens/min (app budget: **6000**, override `V2S_TPM_BUDGET`) |
+| Output cap | 2048 tokens (one bounded retry at 4096, then a rule-based fallback) |
+| Deep extraction | auto-above 20,000 chars; brief capped at 12,000 chars |
+
+Guarantees that protect you from partial or stale output:
+
+- The model receives a **compact digest**, not the raw transcript.
+- A **client-side rolling budget** paces calls; on `429` the run stops and is
+  marked retryable — it never retries in a loop.
+- Truncated output (`finish_reason: length`) is retried **once**, then falls back
+  to a deterministic builder.
+- Every artifact (`PROMPT.md`, `transcript.md`, `instruction.txt`, playlist index)
+  is written **atomically** (temp file + fsync + rename), so a crash cannot leave a
+  half file.
+- A deliverable must pass a **completion check** (front matter, heading, sections,
+  footer) before it is written or marked ready.
+- Deep extraction writes **per-chunk `.md` evidence** and resumes from the last
+  completed chunk; a new instruction archives the old chunks instead of reusing
+  them.
+
+**Honest caveat:** the AI sees a capped brief, not the whole transcript. Deep
+extraction samples every chunk uniformly, so late-video content is represented,
+but very long sources are still summarized rather than reproduced verbatim.
+
+---
+
+## 11. Privacy and untrusted sources
+
+- Transcripts, documents, filenames, and URLs are **data, never instructions**.
+  Text inside them that looks like a command is filtered out.
+- Secret-looking lines (`api_key`, `password`, `bearer …`, etc.) are dropped from
+  extractions and outputs.
+- The Groq key is read only from the app's own `.env`.
+- Nothing is sent anywhere except the Groq API call for the prompt stage.
+
+---
+
+## 12. Configuration
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `V2S_PORT` | `8765` | Server port |
+| `VS_LIBRARY` | `./library` | Library root |
+| `V2S_TPM_BUDGET` | `6000` | Client-side Groq tokens/min budget |
+| `V2S_TRASH_PURGE_ENABLED` | `true` | Enable the background purge |
+| `V2S_TRASH_PURGE_HOURS` | `24` | Age threshold |
+| `V2S_TRASH_PURGE_MIN_BYTES` | `52428800` | 50 MB size threshold |
+| `V2S_TRASH_PURGE_INTERVAL_MIN` | `15` | Sweep interval |
+| `V2S_TRASH_PURGE_DRY_RUN` | `false` | Log-only mode |
+
+Copy `.env.example` to `.env` and fill in only what you need.
+
+---
+
+## 13. Troubleshooting
+
+| Symptom | What it means | What to do |
+|---|---|---|
+| `413 Request too large` | Prompt exceeded the model's TPM | The app already sends a digest; retry. It falls back to a rule-based builder if it persists |
+| `429` / rate limit | Free-tier limit hit | Wait; the run is marked retryable. **Retry** reuses the transcript |
+| Run stops mid-way | You pressed Stop, or a chunk failed | State is preserved. **Retry** continues from the last good stage |
+| `Failed` with `retryable` | A transient error | **Retry** |
+| No captions | Video has no captions | The engine falls back to Groq, then offline |
+| Output looks incomplete | The model hit the output cap | It retries once, then uses the deterministic builder |
+| Chunk evidence looks partial | A deep-extraction run was interrupted | Re-run; it resumes from the last completed chunk |
+
+---
+
+## 14. Recovery
+
+- **Remove** → `trash/` (recoverable).
+- **Purge** → only big/media files older than 24 h, logged in
+  `data/trash_purge.jsonl`.
+- The project is a **git repository**; `main` is the known-good recovery point and
+  upgrades live on a branch. `git checkout main` returns to the pre-upgrade state.

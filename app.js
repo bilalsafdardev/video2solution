@@ -4,6 +4,7 @@ import { mountIntake } from './components/intake.js'
 import { mountLibrary } from './components/library.js'
 import { mountReader } from './components/reader.js'
 import { confirmRemove, rerunDialog } from './components/dialogs.js'
+import { mountManual } from './components/manual.js'
 import { onRefresh, onFinish, startPolling, jobsRefresh, stopRun, markStarted } from './components/jobs.js'
 
 const intake = mountIntake($('intake'), {run: runWorkflow})
@@ -12,6 +13,8 @@ const reader = mountReader($('reader'), {show})
 makeWidths()
 
 const intakeDrawer = $('intakeDrawer'), readerDrawer = $('readerDrawer')
+const manualDrawer = $('manualDrawer')
+const manual = mountManual($('manual'))
 function openIntake() { intakeDrawer.classList.add('open'); intakeDrawer.setAttribute('aria-hidden','false') }
 function closeIntake() { intakeDrawer.classList.remove('open'); intakeDrawer.setAttribute('aria-hidden','true') }
 function openReader() { readerDrawer.classList.add('open'); readerDrawer.setAttribute('aria-hidden','false'); $('closeReader').classList.remove('hidden') }
@@ -22,12 +25,17 @@ function closeReader() {
   reader.setTitle('Reader'); reader.setDoc('Select an item from the library.')
   library && library.render()
 }
+function openManual() { manualDrawer.classList.add('open'); manualDrawer.setAttribute('aria-hidden','false'); manual.open() }
+function closeManual() { manualDrawer.classList.remove('open'); manualDrawer.setAttribute('aria-hidden','true') }
+$('openManual').onclick = openManual
+$('closeManual').onclick = closeManual
 $('newRun').onclick = openIntake
 $('closeIntake').onclick = closeIntake
 $('closeReader').onclick = closeReader
+manualDrawer.addEventListener('pointerdown', e => { if (e.target === manualDrawer) closeManual() })
 intakeDrawer.addEventListener('pointerdown', e => { if (e.target === intakeDrawer) closeIntake() })
 readerDrawer.addEventListener('pointerdown', e => { if (e.target === readerDrawer) closeReader() })
-document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeIntake(); closeReader() } })
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeIntake(); closeReader(); closeManual() } })
 
 async function load() {
   const [lib, docs, badges] = await Promise.all([

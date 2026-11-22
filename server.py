@@ -94,6 +94,15 @@ def document_text_path(entry):
     return path if path.is_file() else None
 
 
+def manual_text():
+    """Return the user manual text, or None if it is missing."""
+    path = APP / "docs" / "USER-MANUAL.md"
+    try:
+        return path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+
+
 def find_item(slug):
     if not slug or "/" in slug or "\\" in slug or ".." in slug:
         return None
@@ -395,6 +404,12 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/api/badges":
             return self.send_json(200, {"ok": True, "stages": V.STAGE_LABELS,
                                         "states": {s: s.replace("-", " ").title() for s in V.STATES}})
+        if u.path == "/api/manual":
+            text = manual_text()
+            if text is None:
+                return self.send_json(404, {"ok": False, "error": "manual not found"})
+            return self.send_json(200, {"ok": True, "text": text,
+                                        "path": "docs/USER-MANUAL.md"})
         q = parse_qs(u.query)
         if u.path == "/api/jobs":
             return self.send_json(200, {"ok": True, "jobs": [job_view(j) for j in list(JOBS)]})

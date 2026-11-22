@@ -191,6 +191,21 @@ select { min-width:0; text-overflow:ellipsis; appearance:auto }
 .frow { display:flex; justify-content:space-between; gap:var(--space-2); border:1px solid var(--line); border-radius:var(--radius-md); padding:var(--space-3); margin-bottom:var(--space-2); background:var(--panel2) }
 .frow a { color:var(--link); text-decoration:none; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 
+/* manual drawer: rendered markdown, not raw source */
+.manual-drawer .panel { width:min(760px, 96vw) }
+.manual-body { white-space:normal; overflow-wrap:anywhere }
+.manual-body h1 { font-size:var(--fs-lg); margin:0 0 var(--space-3) }
+.manual-body h2 { font-size:var(--fs-md); margin:var(--space-4) 0 var(--space-2); padding-bottom:var(--space-1); border-bottom:1px solid var(--line) }
+.manual-body h3,.manual-body h4 { font-size:var(--fs-sm); margin:var(--space-3) 0 var(--space-1) }
+.manual-body p { margin:0 0 var(--space-2) }
+.manual-body ul,.manual-body ol { margin:0 0 var(--space-3); padding-left:20px }
+.manual-body li { margin-bottom:2px }
+.manual-body code { background:var(--panel3); border:1px solid var(--line); border-radius:4px; padding:1px 5px; font-size:var(--fs-sm) }
+.manual-body a { color:var(--link) }
+.md-table { width:100%; border-collapse:collapse; margin:0 0 var(--space-3); font-size:var(--fs-sm) }
+.md-table th,.md-table td { border:1px solid var(--line); padding:6px 8px; text-align:left; vertical-align:top }
+.md-table th { background:var(--panel2) }
+
 /* menus + modal */
 .menu { position:fixed; z-index:50; background:var(--panel3); border:1px solid var(--line-strong); border-radius:var(--radius-md); padding:var(--space-1); min-width:210px; box-shadow:0 16px 40px #0009; animation:popIn var(--motion-base) ease-out both }
 .menu button { display:block; width:100%; text-align:left; border:0; background:transparent; color:var(--fg); padding:9px 10px; border-radius:var(--radius-sm); font-size:var(--fs-sm); min-height:36px }
