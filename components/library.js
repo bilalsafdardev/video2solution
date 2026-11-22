@@ -184,6 +184,8 @@ export function mountLibrary(root, actions) {
 
   function render() {
     // Static shell; dynamic content is escaped in helpers above.
+    // Rebuilding the list must not yank the user back to the top.
+    const sc = $('list'), keepScroll = sc.scrollTop
     filters()
     const playlists = S.items.filter(i=>i.is_playlist && !i.parent).map(i=>i.slug)
     const plSel = $('playlistFilter')
@@ -212,7 +214,7 @@ export function mountLibrary(root, actions) {
       ? '<div class="empty-state">No documents of this type yet.</div>'
       : '<div class="empty-state">No documents yet. Drop a PDF, note, or image in <b>New run</b> to add one.</div>'
 
-    $('list').innerHTML = `
+    sc.innerHTML = `
       <div class="group">
         <div class="group-head"><span>Document Library</span><span class="num">${docs.length}</span></div>
         <div class="filters">${docTypes.map(t =>
@@ -221,6 +223,7 @@ export function mountLibrary(root, actions) {
         ${docRows || docEmpty}
       </div>
       ${CATS.map(c => categoryHTML(c[0], groups[c[0]])).join('')}`
+    sc.scrollTop = keepScroll
 
     $('list').querySelectorAll('[data-group]').forEach(b => b.onclick = () => {
       toggleGroup(b.dataset.group); render()

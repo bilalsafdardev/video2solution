@@ -9,6 +9,7 @@ import hashlib
 import json
 import mimetypes
 import os
+import queue
 import shutil
 import signal
 import subprocess
@@ -38,6 +39,8 @@ JOBS = {}
 JLOCK = threading.Lock()
 LAST_SWEEP = None
 NEXT_SWEEP = None
+SUBSCRIBERS = []
+SUBSCRIBER_LOCK = threading.Lock()
 
 
 def validate_upload_files(files):
@@ -177,6 +180,17 @@ def mark_cancelled(url):
         V.set_state(item, "failed", stage="cancelled", error="stopped by user", retryable=True)
 
 
+def publish(event, data):
+    """Push an event to every SSE subscriber (best effort)."""
+    with SUBSCRIBER_LOCK:
+        subs = list(SUBSCRIBERS)
+    for q in subs:
+        try:
+            q.put_nowait((event, data))
+        except queue.Full:
+            pass
+
+
 def watch_job(jid):
     with JLOCK:
         job = JOBS[jid]
@@ -210,6 +224,7 @@ def watch_job(jid):
         job.update(state=state, result=result, finished=time.time())
         if result and result.get("slug"):
             job["slug"] = result["slug"]
+    publish("job", job_view(jid))
     if state == "cancelled":
         mark_cancelled(job.get("url"))
     with JLOCK:
@@ -288,6 +303,7 @@ def start_job(fields, files=(), slug=None, force=False, script="ingest.py"):
     with JLOCK:
         JOBS[jid] = job
     threading.Thread(target=watch_job, args=(jid,), daemon=True).start()
+    publish("job", {"id": jid, "slug": slug, "state": "running"})
     return {"ok": True, "job": jid, "state": "running", "url": job["url"], "slug": slug}
 
 
@@ -312,6 +328,7 @@ def stop_job(jid):
         except (ProcessLookupError, PermissionError):
             pass
     threading.Thread(target=hard_kill, daemon=True).start()
+    publish("job", {"id": job["id"], "slug": job.get("slug"), "state": "stopping"})
     return {"ok": True, "job": job["id"], "state": "stopping"}
 
 
@@ -331,6 +348,9 @@ def retry_fields(slug):
 
 
 class Handler(BaseHTTPRequestHandler):
+    # HTTP/1.1 keep-alive so the SSE stream (/api/events) can stay open.
+    protocol_version = "HTTP/1.1"
+
     def log_message(self, fmt, *args):
         print(f"[v2s] {fmt % args}", flush=True)
 
@@ -341,6 +361,39 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    def stream_events(self):
+        """text/event-stream: one SSE connection per browser tab."""
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-cache, no-transform")
+        self.send_header("Connection", "keep-alive")
+        self.send_header("X-Accel-Buffering", "no")
+        self.end_headers()
+        q = queue.Queue(maxsize=256)
+        with SUBSCRIBER_LOCK:
+            SUBSCRIBERS.append(q)
+        try:
+            self.wfile.write(b"event: hello\ndata: {}\n\n")
+            self.wfile.flush()
+            while True:
+                try:
+                    event, data = q.get(timeout=15)
+                except queue.Empty:
+                    self.wfile.write(b": ping\n\n")
+                    self.wfile.flush()
+                    continue
+                payload = json.dumps(data, ensure_ascii=False).replace("\n", " ")
+                self.wfile.write(f"event: {event}\ndata: {payload}\n\n".encode("utf-8"))
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            pass
+        finally:
+            with SUBSCRIBER_LOCK:
+                try:
+                    SUBSCRIBERS.remove(q)
+                except ValueError:
+                    pass
 
     def body_json(self):
         length = int(self.headers.get("Content-Length", 0))
@@ -371,6 +424,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         u = urlparse(self.path)
+        if u.path == "/api/events":
+            return self.stream_events()
         if u.path == "/":
             body = (APP / "index.html").read_bytes()
             self.send_response(200)
@@ -541,6 +596,7 @@ class Handler(BaseHTTPRequestHandler):
             rows = T.sweep(dry_run=dry)
             LAST_SWEEP = time.time()
             NEXT_SWEEP = time.time() + max(60, T.settings()["interval_min"] * 60)
+            publish("trash", {"changed": True, "count": len(rows)})
             return self.send_json(200, {"ok": True, "dry_run": dry,
                                         "count": len(rows), "removed": rows})
         if u.path == "/api/remove":
@@ -571,6 +627,7 @@ class Handler(BaseHTTPRequestHandler):
                     red.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
                 except ValueError:
                     pass
+            publish("library", {"changed": True, "slug": slug})
             return self.send_json(200, {"ok": True, "slug": slug, "moved_to": str(dest.relative_to(APP))})
         self.send_json(404, {"ok": False, "error": "unknown route"})
 

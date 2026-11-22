@@ -9,8 +9,10 @@ export function onFinish(fn) { finishCallback = fn }
 
 export async function jobsRefresh() {
   try {
-    const r = await api('/api/jobs')
+    const [r, lib] = await Promise.all([api('/api/jobs'), api('/api/library')])
     S.jobs = (r.jobs || []).filter(j => j.state === 'running' || j.state === 'stopping')
+    // Rows are only live if the underlying item data is refreshed, not just the badges.
+    S.items = lib.items || []
     const btn = $('stopRun')
     btn.classList.toggle('hidden', !S.jobs.length && !S.jobId)
     btn.textContent = '■ Stop' + (S.jobs.length || (S.jobId ? 1 : 0))

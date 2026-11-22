@@ -6,7 +6,8 @@ import { mountReader } from './components/reader.js'
 import { confirmRemove, rerunDialog } from './components/dialogs.js'
 import { mountManual } from './components/manual.js'
 import { mountTrash } from './components/trash.js'
-import { onRefresh, onFinish, startPolling, jobsRefresh, stopRun, markStarted } from './components/jobs.js'
+import { onRefresh, onFinish, jobsRefresh, stopRun, markStarted } from './components/jobs.js'
+import { startLive } from './components/live.js'
 
 const intake = mountIntake($('intake'), {run: runWorkflow})
 let library                 // mounted after actions are defined
@@ -149,7 +150,11 @@ library = mountLibrary($('library'), actions)
 
 $('stopRun').onclick = () => stopRun()
 
-onRefresh(() => library.render())
+onRefresh(() => {
+  library.render()
+  const real = S.items.filter(i => !i.synthetic).length
+  $('count').textContent = `${real} videos · ${S.docs.length} docs`
+})
 onFinish(async v => {
   if (v.state === 'cancelled') say('Stopped by you. State was preserved.', 'err')
   else if (v.result?.ok) {
@@ -161,7 +166,7 @@ onFinish(async v => {
   if (slug) await select(slug)
 })
 
-// Initial data load and live job polling.
+// Initial data load, then live updates (SSE with polling fallback).
 library.render()
-startPolling()
+startLive({onTrash: () => trash.open()})
 load()
