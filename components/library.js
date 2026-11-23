@@ -4,7 +4,7 @@ import { $, esc, S, stageLabel, categoryOf, jobFor, statusBadge, statusKind, met
 import { itemMenu, playlistMenu, badgeMenu, tagMenu } from './dialogs.js'
 
 const CATS = [['playlists','Playlists'],['courses','Courses'],
-              ['long','Long Form Content'],['short','Short Form Content']]
+              ['long','Videos'],['short','Shorts / Reels']]
 
 function extrasFor(i) {
   const out = []
@@ -57,8 +57,8 @@ export function mountLibrary(root, actions) {
           <option value="all">All categories</option>
           <option value="playlists">Playlists</option>
           <option value="courses">Courses</option>
-          <option value="long">Long Form</option>
-          <option value="short">Short Form</option>
+          <option value="long">Videos</option>
+          <option value="short">Shorts / Reels</option>
         </select>
         <select id="playlistFilter" aria-label="Playlist filter"><option value="all">All playlists</option></select>
       </div>

@@ -301,3 +301,49 @@ Earlier entries (2026-11-21) were recovered from the session build record; the
   published `library` event flipped a row `Ready` → `Failed` with the error line and
   no page reload; with `/static/vendor/vue/*` blocked the vanilla fallback rendered
   the same row; horizontal overflow 0 at 1366/1100/600/420/320 px.
+
+## 2026-11-23 — English outputs, manual trash purge, UI cleanup (WS6)
+
+Decisions taken: the app may carry its own packages and only needs to be
+standalone from Hermes / another AI backend (so Vue is vendored, no Node needed);
+a small `.mp4` in trash is purge-eligible by extension; merge to `main` after this
+batch is verified.
+
+- **English outputs (To-Do 1).** `scripts/ingest.py` gained `english_enabled()`
+  (`V2S_ENGLISH_TRANSCRIPT`, default true), `_ai_translate()`, `translate_lines()`
+  and `auto_ladder()`. A non-English video never reaches the original-language
+  audio engine: native captions are translated as text (no audio re-download), and
+  audio falls back to Groq's translations endpoint. Lines are numbered `[[n]]`
+  before the call and matched back afterwards, so a model that reflows a paragraph
+  cannot shift timestamps. Past 60,000 chars the source language is kept and the
+  reason is recorded instead of failing. `transcript.md` front matter records
+  `translated_from`; `status.json` records `transcript_translated_from`.
+  `--no-english` opts out. `scripts/document_builder._system()` now always
+  instructs the model to write the whole deliverable in English. New
+  `tests/test_english_output.py`.
+- **Manual trash purge (To-Do 2).** `scripts/trash.py` gained `all_files()` and
+  `purge_paths()`; `GET /api/trash` returns `files`, and `POST /api/trash/purge`
+  accepts `{"paths": [...]}`. Selection can target any regular file in `trash/`,
+  including small `.md` / `.json`; it refuses symlinks and anything resolving
+  outside `trash/`, and still requires `confirm: true`. An empty selection falls
+  back to the 24 h rule. `components/trash.js` gained the tick-box list with
+  Select all / Clear / Delete selected, and `confirmPurge(count, what)` now takes
+  the wording. Automatic eligibility is unchanged: age-in-trash ≥ 24 h **and**
+  (≥ 50 MiB **or** a media extension, which already includes `.mp4`).
+- **UI cleanup (To-Do 3, 5, 6).** Header `local · on demand` badge removed;
+  "— parsed locally with MarkItDown" removed from the Files helper; the
+  **Use prompt-master** checkbox removed (both of its branches call the same
+  `document_builder`, so it changed only in-process vs subprocess — never the
+  output; the CLI adapter and `--use-prompt-master` remain for scripting);
+  **Hermes-flavored prompt** renamed to **Hermes-ready output**; library
+  categories renamed to **Videos** and **Shorts / Reels** in both the vanilla and
+  Vue surfaces; `.drawer .panel-head { padding-right: 44px }` stops the ✕
+  covering drawer headings in New run, Manual and Trash.
+- Docs refreshed: `docs/USER-MANUAL.md` (English section, §5.1 flavor table with
+  exact triggers, manual trash selection, config rows, API row), `README.md`,
+  `docs/Design Guide.md` §10, `docs/NORTH-STAR.md` §11.15,
+  `docs/UPGRADE-PLAN.md` WS6.
+- Verification: `python3 -m unittest discover -s tests` → **128 passed**;
+  `py_compile` OK; node syntax check OK; `style.css` identical to `style.scss`;
+  trash engine probe (selected `.md` deleted, `/etc/hostname` and a symlink
+  refused, non-selected `.mp4` untouched); token scan clean.

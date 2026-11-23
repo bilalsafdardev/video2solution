@@ -212,5 +212,105 @@ class TrashRouteTests(unittest.TestCase):
         self.assertFalse(big.exists())
 
 
+class ManualSelectionTests(IsolatedTrashCase):
+    """The drawer's tick-boxes delete exactly what was ticked."""
+
+    def test_all_files_lists_every_regular_file_with_eligibility(self):
+        item = self.root / "trash" / "20260101-000000-item"
+        sparse(item / "clip.mp4", 60 * 1024 * 1024)
+        (item / "PROMPT.md").write_text("# hi\n")
+        age(item, 25)
+        age(item / "clip.mp4", 25)
+        files = T.all_files()
+        self.assertEqual(len(files), 2)
+        by_name = {Path(f["path"]).name: f for f in files}
+        self.assertEqual(by_name["PROMPT.md"]["bytes"], 5)
+        self.assertFalse(by_name["PROMPT.md"]["eligible"])
+        self.assertTrue(by_name["clip.mp4"]["eligible"])
+
+    def test_purge_paths_deletes_a_small_selected_file(self):
+        md = self.root / "trash" / "20260101-000000-item" / "PROMPT.md"
+        md.parent.mkdir(parents=True, exist_ok=True)
+        md.write_text("# hi\n")
+        rows = T.purge_paths([str(md)])
+        self.assertEqual(len(rows), 1)
+        self.assertNotIn("error", rows[0])
+        self.assertFalse(md.exists())
+
+    def test_purge_paths_dry_run_deletes_nothing(self):
+        md = self.root / "trash" / "note.md"
+        md.write_text("# hi\n")
+        rows = T.purge_paths([str(md)], dry_run=True)
+        self.assertEqual(rows[0]["action"], "dry-run")
+        self.assertTrue(md.exists())
+
+    def test_purge_paths_refuses_outside_trash(self):
+        outside = self.root / "library" / "precious.md"
+        outside.write_text("x")
+        rows = T.purge_paths([str(outside)])
+        self.assertIn("outside trash", rows[0]["error"])
+        self.assertTrue(outside.exists())
+
+    def test_purge_paths_refuses_traversal(self):
+        rows = T.purge_paths(["../../etc/passwd"])
+        self.assertIn("outside trash", rows[0]["error"])
+
+    def test_purge_paths_refuses_a_symlink(self):
+        target = self.root / "library" / "precious.mp4"
+        target.write_bytes(b"x")
+        link = self.root / "trash" / "link.mp4"
+        link.symlink_to(target)
+        rows = T.purge_paths([str(link)])
+        self.assertIn("symlink", rows[0]["error"])
+        self.assertTrue(target.exists())
+
+    def test_purge_paths_logs_each_action(self):
+        md = self.root / "trash" / "note.md"
+        md.write_text("x")
+        T.purge_paths([str(md)])
+        self.assertEqual(self.audit_rows()[-1]["action"], "purge")
+        self.assertEqual(self.audit_rows()[-1]["reason"], "selected")
+
+
+class ManualSelectionRouteTests(TrashRouteTests):
+    def test_get_trash_reports_files(self):
+        md = self.root / "trash" / "note.md"
+        md.write_text("x")
+        code, data = self._req("/api/trash")
+        self.assertEqual(code, 200)
+        self.assertEqual(len(data["files"]), 1)
+
+    def test_purge_selected_paths(self):
+        small = self.root / "trash" / "note.md"
+        small.write_text("x")
+        big = self.root / "trash" / "a.mp4"
+        sparse(big, 60 * 1024 * 1024)
+        age(big, 25)
+        code, data = self._req("/api/trash/purge",
+                               {"confirm": True, "dry_run": False, "paths": [str(small)]})
+        self.assertEqual(code, 200)
+        self.assertEqual(data["count"], 1)
+        self.assertFalse(small.exists())
+        self.assertTrue(big.exists(), "a non-selected big file must survive")
+
+    def test_purge_paths_still_requires_confirm(self):
+        small = self.root / "trash" / "note.md"
+        small.write_text("x")
+        code, data = self._req("/api/trash/purge", {"paths": [str(small)]})
+        self.assertEqual(code, 400)
+        self.assertTrue(small.exists())
+
+    def test_empty_paths_is_treated_as_the_auto_sweep(self):
+        # Documented fallback: an empty selection means "use the 24 h rule",
+        # never "delete everything".
+        small = self.root / "trash" / "note.md"
+        small.write_text("x")
+        code, data = self._req("/api/trash/purge",
+                               {"confirm": True, "dry_run": False, "paths": []})
+        self.assertEqual(code, 200)
+        self.assertEqual(data["count"], 0)
+        self.assertTrue(small.exists())
+
+
 if __name__ == "__main__":
     unittest.main()

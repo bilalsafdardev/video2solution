@@ -8,8 +8,10 @@ Scope is deliberately narrow (§2 non-destructive by default):
     item folder is stamped when it is moved (server.py os.utime on the destination)
   * eligible = age >= V2S_TRASH_PURGE_HOURS AND (size >= V2S_TRASH_PURGE_MIN_BYTES
               OR a media extension)
-  * small text/metadata files (.md, .json) are never eligible, so an item's
-    recoverable core survives
+  * small text/metadata files (.md, .json) are never eligible for the automatic
+    sweep, so an item's recoverable core survives
+  * the sweep and manual selection are separate: purge_paths() can target ANY
+    regular file in trash, but only through the confirming UI
   * every action is appended to data/trash_purge.jsonl
 
 The default 50 MiB upload cap means big files should already be rejected before
@@ -150,6 +152,68 @@ def sweep(trash_root=None, dry_run=False, now=None, cfg=None):
                 Path(row["path"]).unlink()
             except OSError as exc:
                 entry["error"] = str(exc)
+        log_action(entry)
+        acted.append(entry)
+    return acted
+
+
+def all_files(trash_root=None, now=None, cfg=None):
+    """Every regular file under trash/, with its 24 h eligibility flag.
+
+    Deletes nothing. Powers the drawer's manual selection.
+    """
+    cfg = cfg or settings()
+    now = time.time() if now is None else now
+    root = Path(trash_root or trash_dir()).resolve()
+    eligible = {r["path"] for r in candidates(trash_root, now=now, cfg=cfg)}
+    out = []
+    for child, st in _top_entries(root):
+        age_h = (now - st.st_mtime) / 3600.0
+        files = list(_walk(child)) if child.is_dir() else [child]
+        for p in files:
+            try:
+                sz = p.stat().st_size
+            except OSError:
+                continue
+            key = str(p)
+            out.append({"path": key, "bytes": sz, "age_hours": round(age_h, 2),
+                        "eligible": key in eligible})
+    out.sort(key=lambda r: r["path"])
+    return out
+
+
+def purge_paths(paths, dry_run=False, trash_root=None):
+    """Delete exactly the named files, and only if each is a regular file in trash.
+
+    Symlinks, directories and anything resolving outside the trash root are
+    refused and reported in the returned entry rather than deleted.
+    """
+    root = Path(trash_root or trash_dir()).resolve()
+    acted = []
+    for raw in paths or []:
+        entry = {"ts": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                 "action": "dry-run" if dry_run else "purge",
+                 "path": str(raw), "bytes": None, "age_hours": None,
+                 "reason": "selected"}
+        try:
+            p = Path(str(raw))
+            if not p.is_absolute():
+                p = V.APP_ROOT / p
+            if p.is_symlink():
+                raise ValueError("symlink refused")
+            real = p.resolve()
+            if real != root and root not in real.parents:
+                raise ValueError("outside trash")
+            if not real.is_file():
+                raise ValueError("not a regular file")
+            entry["path"] = str(real)
+            st = real.stat()
+            entry["bytes"] = st.st_size
+            entry["age_hours"] = round((time.time() - st.st_mtime) / 3600.0, 2)
+            if not dry_run:
+                real.unlink()
+        except (OSError, ValueError) as exc:
+            entry["error"] = str(exc)
         log_action(entry)
         acted.append(entry)
     return acted

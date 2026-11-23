@@ -631,6 +631,43 @@ There is no Node, npm or build step, and nothing is fetched at runtime. When
 `components/library.js` instead, so removing `vendor/` degrades rather than
 breaks. `.env.example` is the committed environment template.
 
+### 11.15 English outputs, manual trash selection and the WS6 UI cleanup
+
+Transcripts and deliverables are English regardless of the input language.
+`ingest.py` gained `english_enabled()` (`V2S_ENGLISH_TRANSCRIPT`, default true),
+`_ai_translate()` and `translate_lines()`, plus `auto_ladder()`. A non-English
+video never reaches the original-language audio engine: for `engine == "auto"`
+the ladder becomes `captions → groq-translate → local`, and a non-English caption
+track is translated as text rather than re-downloaded. `translate_lines()`
+numbers lines `[[n]]` before the call and matches them back afterwards, so a
+model that reflows a paragraph cannot shift a timestamp; it raises if a line is
+lost, if the output is empty, or past `TRANS_MAX_CHARS` (60,000).
+`write_transcript()` records `translated_from` in the front matter and
+`status.json` records `transcript_translated_from`; a failure leaves the source
+language in place and records the error instead of mislabelling the item.
+`--no-english` and `V2S_ENGLISH_TRANSCRIPT=false` restore the original ladder.
+`document_builder._system()` always instructs the model to write the deliverable
+in English.
+
+Two honest limits: `classify()` and `_hermes_vault_setup()` are English-regex
+based, so a non-English *instruction* may fall back to the default intent; and
+translation adds one AI call per 8,000-char chunk, so a video above the
+60,000-char cap stays in the source language.
+
+The **Trash** drawer's **All files** list is a separate, confirming path: it lists
+every regular file in `trash/` with an eligibility flag, and **Delete selected**
+calls `trash.purge_paths()`, which refuses symlinks, directories and anything
+resolving outside `trash/`. It still requires `confirm: true`, and an empty
+selection falls back to the 24 h rule. The automatic sweep is unchanged.
+
+UI cleanup: the header `local · on demand` badge and the "— parsed locally with
+MarkItDown." helper text are gone; the **Use prompt-master** checkbox is gone
+(both of its branches call the same `document_builder`, so it selected
+in-process vs subprocess only — the CLI adapter and `--use-prompt-master`
+remain); **Hermes-flavored prompt** is now **Hermes-ready output**; library
+categories read **Videos** and **Shorts / Reels**; and `.drawer .panel-head` now
+reserves 44 px so the ✕ never covers a drawer heading.
+
 ## 12. Plain-language system guide for an external auditor
 
 This section explains what the software does, what it does not do, where its files

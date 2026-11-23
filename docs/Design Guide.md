@@ -18,7 +18,7 @@ A local, on-demand web app (`server.py` + browser UI) that turns a YouTube link 
 6. **Crash-resumable.** Every stage writes `status.json` before and after running. Re-running skips completed stages unless forced.
 7. **One transcript, one engine, per item.** Never keep captions and a transcript side by side.
 8. **Verify before done.** No stage is marked complete without real output to point to (a file on disk, a passing test) — not an assumption.
-9. **Agent-agnostic output by default.** `PROMPT.md`'s baseline template contains no Hermes-specific vocabulary; a Hermes-flavored variant is opt-in, not the default, so the artifact is useful regardless of which agent receives it.
+9. **Agent-agnostic output by default.** `PROMPT.md`'s baseline template contains no Hermes-specific vocabulary; the **Hermes-ready output** variant is opt-in, not the default, so the artifact is useful regardless of which agent receives it.
 
 ## 3. Dependency boundary
 
@@ -123,7 +123,7 @@ Section labels (`WORKFLOW`, `SOURCE`, `ADDITIONAL FILES`) should be *meta*-weigh
 4. DO: wire thumbnails into library rows from existing yt-dlp metadata. VERIFY: no new network call added.
 5. DO: implement the primary/overflow filter split. VERIFY: fewer than 5 always-visible filter controls.
 6. DO: write `scripts/ai_client.py` with Groq only first. VERIFY: one real call, real output, logged — before adding OpenRouter as fallback.
-7. DO: write the agent-agnostic default `PROMPT.md` template; make the Hermes-flavored variant opt-in. VERIFY: a generated prompt reads sensibly with no Hermes-specific vocabulary in the default output.
+7. DO: write the agent-agnostic default `PROMPT.md` template; make the Hermes-ready variant opt-in. VERIFY: a generated prompt reads sensibly with no Hermes-specific vocabulary in the default output.
 8. DO: test the actual 1366×768 layout (not just a resized browser window) at each major breakpoint.
 
 ## 8. Open decisions (confirm before coding, don't guess)
@@ -164,17 +164,39 @@ binding rules remain §2; nothing here overrides them.
   `/api/blueprint`, `/api/transcript`, `/api/prompt`, `/api/file`, `/api/events`.
 - **Mutate:** `/api/run`, `/api/ingest`, `/api/upload`, `/api/retry`, `/api/rerun`,
   `/api/duplicate`, `/api/remove`, `/api/job/stop`, `/api/stop`, `/api/trash/purge`.
-- `/api/trash/purge` requires `{"confirm": true}`; `{"dry_run": true}` only reports.
+- `/api/trash/purge` requires `{"confirm": true}`; `{"dry_run": true}` only
+  reports. `{"paths": [...]}` deletes exactly those files — regular files inside
+  `trash/` only, symlinks and escapes refused; with no `paths` it runs the 24 h
+  rule instead.
 - `docs/` is **not** reachable through `/static`; `/api/manual` is an exact-path
   route that returns `docs/USER-MANUAL.md`.
 
 ### 10.3 Environment
 `.env.example` is the authoritative template. The app reads only its own `.env`:
 `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `V2S_AI_MODEL`, `V2S_OPENROUTER_MODEL`,
-`V2S_TPM_BUDGET`, `V2S_PORT`, `VS_LIBRARY`, `V2S_TRASH_PURGE_*`.
+`V2S_TPM_BUDGET`, `V2S_PORT`, `VS_LIBRARY`, `V2S_TRASH_PURGE_*`,
+`V2S_ENGLISH_TRANSCRIPT`.
 
-### 10.4 Trash purge
+### 10.4 English outputs
+Transcripts and deliverables are English regardless of input language. A
+non-English video never reaches the original-language audio engine: native
+captions are translated as text via the AI client (chunked, `[[n]]`-anchored so
+timestamps cannot shift), and audio falls back to Groq's translations endpoint.
+`translate_lines()` refuses past 60,000 chars and on any lost line, so a failure
+keeps the source language and is recorded rather than mislabelling the item.
+`document_builder._system()` always instructs the model to write the deliverable
+in English. Opt out with `V2S_ENGLISH_TRANSCRIPT=false` or `--no-english`.
+Honest limit: `classify()` and `_hermes_vault_setup()` are English-regex based,
+so a non-English *instruction* may classify as the default intent.
+
+### 10.5 Trash purge
 Only `APP/trash/`, regular files, never symlinks. Eligible when age-in-trash ≥
 `V2S_TRASH_PURGE_HOURS` **and** (size ≥ `V2S_TRASH_PURGE_MIN_BYTES` **or** a media
 extension). `library/`, `data/`, `.env` and the project root are never scanned.
 Every action is appended to `data/trash_purge.jsonl`.
+
+Separately, the Trash drawer's **All files** list lets you tick any regular file
+— including small `.md` / `.json` — and delete exactly those with
+**Delete selected**. That path also refuses symlinks and anything resolving
+outside `trash/`, and still requires `confirm: true`. An empty selection falls
+back to the 24 h rule rather than deleting everything.

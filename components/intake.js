@@ -61,17 +61,13 @@ export function mountIntake(root, actions) {
           </div>
           <input id="files" type="file" multiple hidden>
           <div class="chips" id="chips"></div>
-          <span class="helper">PDFs, Word, Excel, slides, images, notes — parsed locally with MarkItDown.</span>
+          <span class="helper">PDFs, Word, Excel, slides, images, notes.</span>
         </div>
       </fieldset>
 
       <fieldset class="form-group">
         <legend>Options</legend>
         <div class="checks">
-          <div class="check-row">
-            <input type="checkbox" id="usePm">
-            <label for="usePm">Use prompt-master <span class="eyebrow">optional</span></label>
-          </div>
           <div class="check-row">
             <input type="checkbox" id="isPlaylist">
             <label for="isPlaylist">Input is a playlist</label>
@@ -85,8 +81,9 @@ export function mountIntake(root, actions) {
           </div>
           <div class="check-row">
             <input type="checkbox" id="hermesFlavor">
-            <label for="hermesFlavor">Hermes-flavored prompt <span class="eyebrow">opt-in</span></label>
+            <label for="hermesFlavor">Hermes-ready output <span class="eyebrow">opt-in</span></label>
           </div>
+          <span class="helper">Adds the Hermes vault / wiki setup contract when your instruction asks for one. Otherwise it only sets the target label in the document.</span>
           <div class="check-row">
             <input type="checkbox" id="deep">
             <label for="deep">Deep extraction (chunked) <span class="eyebrow">long videos</span></label>
@@ -154,7 +151,6 @@ export function mountIntake(root, actions) {
     url: $('url').value.trim(),
     instructions: $('instr').value.trim(),
     engine: $('engine').value,
-    use_prompt_master: $('usePm').checked,
     is_playlist: isPlaylist.checked,
     playlist_mode: $('playlistMode').value,
     target: $('hermesFlavor').checked ? 'Hermes' : 'AI agent',

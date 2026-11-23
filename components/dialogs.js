@@ -133,14 +133,15 @@ export function rerunDialog({step, instruction, batch=false}) {
   })
 }
 
-export function confirmPurge(count) {
+export function confirmPurge(count, what) {
+  const body = what || 'big/media file(s) older than 24 hours will be permanently deleted. Small text files stay.'
   return new Promise(resolve => {
     const wrap = document.createElement('div')
     wrap.className = 'modal-wrap'
     // Static markup only; count is a number.
     wrap.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="purge-title">
       <h3 id="purge-title">Purge trash?</h3>
-      <p><b>${Number(count) || 0}</b> big/media file(s) older than 24 hours will be permanently deleted. Small text files stay.</p>
+      <p><b>${Number(count) || 0}</b> ${body}</p>
       <div class="actions">
         <button class="btn" data-act="cancel">Cancel</button>
         <button class="btn danger" data-act="purge">Purge permanently</button>
@@ -167,7 +168,7 @@ export function badgeMenu(anchor) {
   const desc = {
     queued: 'Registered but not started. Use the item menu → Rerun to begin.',
     transcribing: 'Video is being transcribed to Markdown.',
-    documents: 'Uploads are being parsed with MarkItDown.', prompting: 'Prompt-master is building the executable prompt.',
+    documents: 'Uploads are being converted to text.', prompting: 'Building the deliverable from the extracted evidence.',
     ready: 'Prompt is ready to use.', failed: 'Step failed; use the menu to rerun.',
     cancelled: 'You stopped the flow; state was kept.', removed: 'Moved to trash/.',
   }

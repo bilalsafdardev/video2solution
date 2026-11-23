@@ -474,7 +474,8 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/api/trash":
             cfg = T.settings()
             data = T.listing()
-            data.update({"ok": True, "candidates": T.candidates(), "settings": cfg,
+            data.update({"ok": True, "candidates": T.candidates(),
+                         "files": T.all_files(), "settings": cfg,
                          "last_sweep": LAST_SWEEP, "next_sweep": NEXT_SWEEP})
             return self.send_json(200, data)
         q = parse_qs(u.query)
@@ -596,7 +597,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(400, {"ok": False,
                                             "error": "confirm: true is required"})
             global LAST_SWEEP, NEXT_SWEEP
-            rows = T.sweep(dry_run=dry)
+            paths = [str(p) for p in body.get("paths") or [] if str(p).strip()]
+            rows = T.purge_paths(paths, dry_run=dry) if paths else T.sweep(dry_run=dry)
             LAST_SWEEP = time.time()
             NEXT_SWEEP = time.time() + max(60, T.settings()["interval_min"] * 60)
             publish("trash", {"changed": True, "count": len(rows)})

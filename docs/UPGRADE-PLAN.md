@@ -173,6 +173,24 @@ live-update architecture, frontend stack), `docs/USER-MANUAL.md` (final),
 
 **Acceptance**: every doc matches shipped behavior; no API-key prefixes anywhere in the tree; suite green.
 
+### WS6 — English outputs, manual trash purge, UI cleanup  ✅ DONE
+**Files**: `scripts/ingest.py` (`english_enabled`, `_ai_translate`,
+`translate_lines`, `auto_ladder`, `write_transcript(translated_from=...)`,
+`--no-english`), `scripts/document_builder.py` (`_system` English mandate),
+`scripts/trash.py` (`all_files`, `purge_paths`), `server.py` (`/api/trash`
+`files`, `/api/trash/purge` `paths`), `components/{intake,trash,dialogs,library,
+vue-library}.js`, `index.html`, `style.{scss,css}`,
+`tests/{test_english_output,test_trash_purge}.py`, `.env.example`,
+`docs/USER-MANUAL.md`, `README.md`, `CHANGELOG.md`, `docs/Design Guide.md`,
+`docs/NORTH-STAR.md`.
+
+**Decisions**: the app may carry its own packages and only needs to be standalone
+from Hermes / another AI backend; a small `.mp4` in trash is purge-eligible by
+extension; merge to `main` once verified.
+
+**Acceptance**: suite green (**128 tests**); no token prefixes; every UI edit
+observed in a real browser; `docs/`, `library/`, `data/`, `trash/` never served.
+
 ---
 
 ## 6. Environment variables
@@ -187,6 +205,7 @@ live-update architecture, frontend stack), `docs/USER-MANUAL.md` (final),
 | `V2S_TRASH_PURGE_MIN_BYTES` | `52428800` | 50 MiB size threshold |
 | `V2S_TRASH_PURGE_INTERVAL_MIN` | `15` | sweep interval |
 | `V2S_TRASH_PURGE_DRY_RUN` | `false` | log-only mode |
+| `V2S_ENGLISH_TRANSCRIPT` | `true` | translate a non-English transcript to English |
 
 ---
 
@@ -208,7 +227,8 @@ live-update architecture, frontend stack), `docs/USER-MANUAL.md` (final),
 
 - [x] `git log --oneline` shows baseline → plan → manual → trash → live → Vue → docs.
 - [x] `git status` clean; no token prefixes in the tree; `.env` ignored.
-- [x] Suite green (**100 tests**) plus new tests for manual, purge, SSE, assets.
+- [x] Suite green (**128 tests**) plus new tests for manual, purge, SSE, assets,
+      English output and manual trash selection.
 - [x] Manual opens in-app; `GET /api/manual` works; no traversal.
 - [x] Purge: dry-run changes nothing; real sweep removes only the eligible big file;
       `library/`, `data/`, `.env` untouched; symlink attack blocked; log written.

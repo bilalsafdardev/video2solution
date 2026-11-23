@@ -26,6 +26,16 @@ The library updates **live**. The server pushes events over `GET /api/events`
 refresh. If that stream is unavailable or drops, a 1.2 s poll takes over, so the
 UI never depends on the push channel being healthy.
 
+### English by default
+
+Transcripts and deliverables are **English regardless of the input language**. A
+non-English video never reaches the original-language audio engine: native
+captions are translated as text (cheap, no audio re-download), and audio falls
+back to Groq's translations endpoint. The source language is recorded in the
+transcript front matter as `translated_from`, and a translation failure never
+mislabels the item — the source language is kept and the error is written to
+`status.json`. Opt out with `V2S_ENGLISH_TRANSCRIPT=false` or `--no-english`.
+
 ---
 
 ## 2. Requirements
@@ -82,12 +92,33 @@ Workflow B skips video entirely, so no URL is required.
 | **YouTube URL** | Video or playlist link (required for A) |
 | **Instruction** | Required. What the output should do |
 | **Transcript engine** | `auto` (captions → Groq → offline), `captions only (free)`, `Groq`, `Groq → English`, `offline` |
-| **Files** | Up to **20 files / 50 MB total**, parsed locally with MarkItDown |
-| **Use prompt-master** | Optional local adapter for the prompt stage |
+| **Files** | Up to **20 files / 50 MB total** — PDF, Word, Excel, slides, images, notes |
 | **Input is a playlist** | Reveals playlist mode |
 | **Playlist mode** | `parallel` (up to 3 at once) or `sequential` (1-by-1) |
-| **Hermes-flavored prompt** | Opt-in; default output is agent-agnostic |
+| **Hermes-ready output** | Opt-in; sets the deliverable's target to Hermes (see §5.1) |
 | **Deep extraction (chunked)** | Long videos: per-chunk `.md` evidence, then compile (auto-on above 20,000 chars) |
+
+### 5.1 Prompt flavors and what triggers them
+
+There are two flavors, and they are **not** two different prompt generators.
+Both go through the same local builder (`scripts/document_builder.py`); the
+choice only sets the deliverable's **target** and, in one case, adds a contract.
+
+| Flavor | Trigger | What changes |
+|---|---|---|
+| **Agent-agnostic** (default) | nothing ticked | `target: "AI agent"` in the front matter. The document carries no Hermes-specific vocabulary |
+| **Hermes-ready output** | the checkbox is ticked | `target: "Hermes"` in the front matter. **Additionally**, only when the instruction asks to *set up / install / configure* a Hermes **vault, wiki or knowledge base**, a `## Required Result` section is appended with the four vault contract requirements |
+
+The `## Required Result` section is the only part that changes the document body,
+and its trigger is deliberately narrow: it needs setup wording **and** the word
+Hermes **and** "vault / wiki / knowledge base". A Hermes request that is *not* a
+vault setup gets the target label but no extra section, because the builder has
+no other Hermes-specific transformation to apply.
+
+> The old **Use prompt-master** checkbox is gone. Both paths it chose between
+> call the same `document_builder`, so it changed only whether the work ran
+> in-process or in a subprocess — never the output. The CLI adapter
+> (`scripts/prompt_master.py`, `--use-prompt-master`) still exists for scripting.
 
 ---
 
@@ -111,15 +142,16 @@ blueprint-ready → building → verifying → done` (plus `archived`, `failed`)
 
 ## 7. Library
 
-- **Filters:** All / Active / Ready / Failed, plus type, category (long / short /
-  courses / playlists), and playlist.
+- **Filters:** All / Active / Ready / Failed, plus type, category (**Videos** /
+  **Shorts / Reels** / courses / playlists), and playlist.
 - **Search** filters by title.
 - Click a row to open the **Reader** (Prompt / Transcript / Files).
 - Per-item menu: select, hide, group, **rerun steps**, **remove**.
 - **Live:** rows, badges and the header **■ Stop** button update on their own — no
   page refresh. Header **Manual** and **Trash** open their drawers.
 - **Trash** drawer: what is in `trash/`, which files the 24 h purge would remove,
-  plus **Dry run** and **Purge now** (confirmation required). See §9.
+  plus **Dry run** and **Purge now** (confirmation required). A separate
+  **All files** list has tick-boxes for deleting anything by hand. See §9.
 
 ### Retry vs Rerun
 
@@ -175,7 +207,15 @@ Because big files can accumulate there, an automatic purge runs **only inside
   reason). The UI offers a **dry-run preview** and a **Purge now** button that
   requires confirmation.
 
-Small files (`.md`, `.json`) in trash are **not** purged.
+Small files (`.md`, `.json`) in trash are **not** purged automatically.
+
+**Manual selection.** The **All files** list shows every regular file in `trash/`
+with its size, age, and whether the 24 h rule would take it. Tick any of them —
+including small `.md` / `.json` — and press **Delete selected**. It asks for
+confirmation, deletes exactly the ticked files, and writes each one to
+`data/trash_purge.jsonl` with `reason: "selected"`. It refuses symlinks and
+anything that resolves outside `trash/`. An empty selection falls back to the
+24 h rule rather than deleting everything.
 
 > Uploads over 50 MB are rejected before they reach disk, and YouTube audio never
 > persists (it is downloaded to a scratch dir and deleted after extraction). The
@@ -192,6 +232,7 @@ Small files (`.md`, `.json`) in trash are **not** purged.
 | Groq free-tier TPM | 8000 tokens/min (app budget: **6000**, override `V2S_TPM_BUDGET`) |
 | Output cap | 2048 tokens (one bounded retry at 4096, then a rule-based fallback) |
 | Deep extraction | auto-above 20,000 chars; brief capped at 12,000 chars |
+| Translation cap | 60,000 chars per transcript; past that the source language is kept and the error is recorded |
 
 Guarantees that protect you from partial or stale output:
 
@@ -242,6 +283,7 @@ but very long sources are still summarized rather than reproduced verbatim.
 | `V2S_TRASH_PURGE_MIN_BYTES` | `52428800` | 50 MB size threshold |
 | `V2S_TRASH_PURGE_INTERVAL_MIN` | `15` | Sweep interval |
 | `V2S_TRASH_PURGE_DRY_RUN` | `false` | Log-only mode |
+| `V2S_ENGLISH_TRANSCRIPT` | `true` | Translate a non-English transcript to English |
 
 Copy `.env.example` to `.env` and fill in only what you need.
 
@@ -256,6 +298,7 @@ Copy `.env.example` to `.env` and fill in only what you need.
 | Run stops mid-way | You pressed Stop, or a chunk failed | State is preserved. **Retry** continues from the last good stage |
 | `Failed` with `retryable` | A transient error | **Retry** |
 | No captions | Video has no captions | The engine falls back to Groq, then offline |
+| Transcript not English | Translation failed or exceeded the 60,000-char cap | The source language is kept and `status.json` records the error; re-run, or set `V2S_ENGLISH_TRANSCRIPT=false` |
 | Output looks incomplete | The model hit the output cap | It retries once, then uses the deterministic builder |
 | Chunk evidence looks partial | A deep-extraction run was interrupted | Re-run; it resumes from the last completed chunk |
 
@@ -288,7 +331,7 @@ The UI talks to these local endpoints. Nothing is exposed beyond this machine.
 | `POST` | `/api/run` · `/api/ingest` · `/api/upload` | Start a run / ingest |
 | `POST` | `/api/retry` · `/api/rerun` · `/api/duplicate` | Resume or re-run |
 | `POST` | `/api/remove` · `/api/job/stop` · `/api/stop` | Move to `trash/` · stop a job |
-| `POST` | `/api/trash/purge` | Requires `{"confirm": true}`; `{"dry_run": true}` previews |
+| `POST` | `/api/trash/purge` | Requires `{"confirm": true}`; `{"dry_run": true}` previews; `{"paths": [...]}` deletes exactly those files, otherwise the 24 h rule runs |
 
 `docs/` is **not** reachable through `/static`; the manual is served only by the
 exact `/api/manual` route.

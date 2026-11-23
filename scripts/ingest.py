@@ -3,9 +3,15 @@
 
 Ladder (Blueprint.md §3.5):
   1. English captions (manual > auto)      — free
-  2. native-language captions (decent)     — free, Hermes reads natively
+  2. native-language captions (decent)     — free, then translated to English
   3. Groq whisper-large-v3                 — original lang, or English (translations endpoint)
   4. voxtype offline                       — English ONLY; non-English offline = flagged failure
+
+English by default: a non-English transcript is translated to English. Captions are
+translated as text (cheap, no audio re-download); audio falls back to Groq's
+translations endpoint. Set V2S_ENGLISH_TRANSCRIPT=false (or pass --no-english) to
+keep the source language instead. A translation failure never mislabels the item:
+the original language is kept and the error is recorded in status.json.
 
 Stdlib only. Key: $GROQ_API_KEY from the app's own .env (loaded by vslib).
 Usage: ingest.py URL [--library P] [--engine auto|captions|groq|groq-translate|local]
@@ -29,6 +35,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import vslib as V
+import ai_client
 
 GROQ_BASE = "https://api.groq.com/openai/v1/audio"
 GROQ_MODEL = "whisper-large-v3"          # translations endpoint requires v3 (turbo cannot translate)
@@ -43,6 +50,9 @@ _GROQ_LOCK = threading.Lock()
 _LAST_GROQ = [0.0]
 ATTACH_MAX_FILES = 20
 ATTACH_MAX_BYTES = 50 * 1024 * 1024
+TRANS_CHUNK = 8000                          # chars per translation call (stays under TPM)
+TRANS_MAX_CHARS = 60000                     # past this, keep the source language + say so
+TRANS_GAP = 1.0                             # seconds between translation calls (RPM)
 
 
 class IngestError(Exception):
@@ -183,6 +193,78 @@ def captions_path(url, meta, tmp):
     return None, None, None
 
 
+# ---------------------------------------------------------------- english
+
+def english_enabled():
+    """Deliverables and transcripts are English unless explicitly opted out."""
+    return str(os.environ.get("V2S_ENGLISH_TRANSCRIPT", "true")).strip().lower() in \
+        ("1", "true", "on", "yes")
+
+
+def _ai_translate(text):
+    sysp = ("You translate text into natural, fluent English. Keep every [[n]] marker "
+            "exactly where it appears. Do not add commentary, headings or explanations. "
+            "Output only the translation.")
+    try:
+        return ai_client.complete(text, system=sysp, max_tokens=4096)
+    except Exception as exc:
+        raise IngestError(f"translation failed: {exc}", retryable=True)
+
+
+def translate_lines(lines, src_lang, engine_prefix="captions"):
+    """Translate [(offset, text), ...] to English, keeping offsets and line count.
+
+    Lines are numbered [[0]], [[1]] ... before the call and matched back afterwards,
+    so a model that reflows a paragraph cannot shift timestamps onto other text.
+    """
+    total = sum(len(t) for _, t in lines)
+    if total > TRANS_MAX_CHARS:
+        raise IngestError(
+            f"translation skipped: {total} chars exceeds the {TRANS_MAX_CHARS} cap",
+            retryable=False)
+    chunks, cur, n = [], [], 0
+    for i, (off, t) in enumerate(lines):
+        cur.append((i, off, t))
+        n += len(t) + 1
+        if n >= TRANS_CHUNK:
+            chunks.append(cur)
+            cur, n = [], 0
+    if cur:
+        chunks.append(cur)
+    out = []
+    for ci, ch in enumerate(chunks):
+        marked = "\n".join(f"[[{i}]]{t}" for i, _, t in ch)
+        eng = _ai_translate(marked)
+        pieces = {}
+        for m in re.finditer(r"\[\[(\d+)\]\]\s*(.*?)(?=\[\[\d+\]\]|\Z)", eng, re.S):
+            pieces[int(m.group(1))] = m.group(2).strip()
+        missing = [i for i, _, _ in ch if not pieces.get(i)]
+        if missing:
+            raise IngestError(
+                f"translation lost {len(missing)} of {len(ch)} lines", retryable=True)
+        for i, off, _ in ch:
+            out.append((off, pieces[i]))
+        if ci < len(chunks) - 1:
+            time.sleep(TRANS_GAP)                   # stay inside the free-tier RPM budget
+    ok, why = quality_gate(out)
+    if not ok:
+        raise IngestError(f"translated transcript failed gate: {why}", retryable=True)
+    return out, "en", engine_prefix + "-translated"
+
+
+def auto_ladder(meta, want_english=True):
+    """Pick the `auto` engine ladder, honouring the English-output policy.
+
+    A non-English video never reaches the original-language audio engine:
+    groq-translate returns English directly, and native captions are translated
+    as text, which is far cheaper than re-downloading audio.
+    """
+    src = (meta.get("language") or meta.get("default_audio_language") or "en").split("-")[0]
+    if want_english and src != "en":
+        return ["captions", "groq-translate", "local"]
+    return ["captions", "groq", "local"]
+
+
 # ---------------------------------------------------------------- Groq
 
 def groq_key():
@@ -312,9 +394,11 @@ def voxtype_path(url, meta, tmp):
 
 # ---------------------------------------------------------------- item writing
 
-def write_transcript(item, lines, meta, engine, lang, url):
+def write_transcript(item, lines, meta, engine, lang, url, translated_from=None):
     fm = {"video_id": meta.get("id"), "title": meta.get("title"), "language": lang,
           "engine": engine, "source_url": url, "ingested_at": V.now_iso()}
+    if translated_from:
+        fm["translated_from"] = translated_from
     body = "---\n" + "\n".join(f"{k}: {json.dumps(v, ensure_ascii=False)}" for k, v in fm.items())
     body += "\n---\n\n" + lines_to_md(lines) + "\n"
     V.atomic_write_text(item / "transcript.md", body)
@@ -400,10 +484,14 @@ def ingest_single(url, library, engine="auto", instructions="", force=False, att
     tmp = Path(tempfile.mkdtemp(prefix="vs-ingest-"))
     try:
         lines = lang = kind = None
+        translated_from = None
+        trans_error = None
+        fallback = None          # source-language transcript if English fails
         errors = []
         ladder = []
+        want_english = english_enabled()
         if engine == "auto":
-            ladder = ["captions", "groq", "local"]
+            ladder = auto_ladder(meta, want_english)
         elif engine == "captions":
             ladder = ["captions"]
         elif engine == "groq":
@@ -419,8 +507,28 @@ def ingest_single(url, library, engine="auto", instructions="", force=False, att
                     if lines is None:
                         errors.append("captions: none passed quality gate")
                         continue
+                    if want_english and lang != "en":
+                        src = lang
+                        try:
+                            lines, lang, kind = translate_lines(lines, src, kind or "captions")
+                            translated_from = src
+                        except IngestError as e:
+                            trans_error = e.reason
+                            errors.append(f"translate: {e.reason}")
+                            fallback = (list(lines), src, kind or "captions")
+                            continue
                 elif step in ("groq", "groq-translate"):
                     lines, lang, kind = groq_path(url, tmp, translate=(step == "groq-translate"))
+                    if want_english and step == "groq" and lang != "en":
+                        src = lang
+                        try:
+                            lines, lang, kind = translate_lines(lines, src, (kind or "groq") + "-text")
+                            translated_from = src
+                        except IngestError as e:
+                            trans_error = e.reason
+                            errors.append(f"translate: {e.reason}")
+                            fallback = (list(lines), src, kind or "groq")
+                            continue
                 elif step == "local":
                     lines, lang, kind = voxtype_path(url, meta, tmp)
                 break
@@ -429,16 +537,25 @@ def ingest_single(url, library, engine="auto", instructions="", force=False, att
                 if not e.retryable and step in ("groq", "groq-translate") and "auth" in e.reason:
                     break                      # bad key: local fallback still possible
                 continue
+        if lines is None and fallback:
+            # English was impossible. Keep the source language rather than lose
+            # the only transcript this item has.
+            lines, lang, kind = fallback
+            translated_from = None
         if lines is None:
             V.set_state(item, "failed", error="; ".join(errors), retryable=True)
             return {"ok": False, "slug": item.name, "path": str(item), "state": "failed",
                     "reason": "; ".join(errors)}
-        write_transcript(item, lines, meta, kind, lang, url)
+        write_transcript(item, lines, meta, kind, lang, url, translated_from=translated_from)
         chars = sum(len(t) for _, t in lines)
         V.set_state(item, "understanding", engine=kind, transcript_lang=lang,
+                    transcript_translated_from=translated_from,
+                    translation_error=trans_error,
                     transcript_chars=chars, error=None)
         return {"ok": True, "slug": item.name, "path": str(item), "state": "understanding",
-                "engine": kind, "transcript_lang": lang, "chars": chars}
+                "engine": kind, "transcript_lang": lang,
+                "translated_from": translated_from, "translation_error": trans_error,
+                "chars": chars}
     finally:
         shutil.rmtree(tmp, ignore_errors=True)   # no .vtt / audio leftovers, ever
 
@@ -511,7 +628,11 @@ def main():
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--enum-only", action="store_true")
     ap.add_argument("--attach", nargs="*", default=[])
+    ap.add_argument("--no-english", dest="no_english", action="store_true",
+                    help="keep the source language instead of translating to English")
     args = ap.parse_args()
+    if args.no_english:
+        os.environ["V2S_ENGLISH_TRANSCRIPT"] = "false"
     library = Path(args.library).expanduser()
     library.mkdir(parents=True, exist_ok=True)
     try:
