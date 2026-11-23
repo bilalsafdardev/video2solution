@@ -15,8 +15,8 @@ Everything runs locally. There is no account, no cloud, and no daemon. A run is
 cancellable at any stage, and every stage writes its state to `status.json` so a
 stop never leaves a half-state.
 
-The **Library** is rendered with **Vue 3**, served from a build vendored at
-`vendor/vue/vue.global.prod.js` — **no Node, no npm install, no build step**.
+The **Library** is rendered with **React 18**, served from builds vendored at
+`vendor/react/` — **no Node, no npm install, no build step**.
 Intake, reader, manual and trash are still the original vanilla components and can
 migrate later. If the vendored file is ever missing, the app falls back to the
 vanilla library, so the page still works.
@@ -43,7 +43,7 @@ mislabels the item — the source language is kept and the error is written to
 - **Python 3**
 - **`yt-dlp`**, **`ffmpeg`**, **`markitdown`** on `PATH`
 - **`.env`** in the project root with your Groq key (optional — see §12)
-- **Nothing else.** The Vue build is committed under `vendor/`; there is no
+- **Nothing else.** The React builds are committed under `vendor/`; there is no
   Node/npm step and nothing is fetched from a CDN at runtime.
 
 Start it with `./start.sh` or `python3 server.py`, then open

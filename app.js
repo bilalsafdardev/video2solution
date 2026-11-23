@@ -2,7 +2,7 @@
 import { $, S, api, post, say, makeWidths } from './components/shared.js'
 import { mountIntake } from './components/intake.js'
 import { mountLibrary } from './components/library.js'
-import { mountVueLibrary } from './components/vue-library.js'
+import { mountReactLibrary } from './components/react-library.js'
 import { mountReader } from './components/reader.js'
 import { confirmRemove, rerunDialog } from './components/dialogs.js'
 import { mountManual } from './components/manual.js'
@@ -147,8 +147,10 @@ const actions = {
   },
 }
 
-// Vue surface when the vendored build loaded; vanilla fallback otherwise.
-library = window.Vue ? mountVueLibrary($('library'), actions) : mountLibrary($('library'), actions)
+// React surface when the vendored builds loaded; vanilla fallback otherwise.
+library = (window.React && window.ReactDOM)
+  ? mountReactLibrary($('library'), actions)
+  : mountLibrary($('library'), actions)
 
 $('stopRun').onclick = () => stopRun()
 

@@ -262,6 +262,31 @@ Earlier entries (2026-11-21) were recovered from the session build record; the
 - Updated README and North-Star §11 with the compact prompt and rerun behavior.
 - Verification: `python3 -m unittest discover -s tests -v` → 25 passed; Python and ES-module syntax checks passed; `style.scss` and `style.css` match. Browser checks passed for prompt-rerun modal stage/read-only field, cancel/reuse/edit choices, 375px overflow, and 50 MB / 20-file picker boundaries. No job was submitted. The existing foreground server stayed running and still has its pre-change backend loaded, so live API behavior needs a user-controlled restart to verify end to end.
 
+## 2026-11-23 — React 18 replaces Vue (WS7)
+
+- **Decision.** The frontend framework is now **React 18.3.1** with **htm 3.1.1**,
+  vendored under `vendor/react/` (React + ReactDOM UMD production builds, MIT).
+  There is still **no Node, no npm, no build step, no runtime CDN fetch** — `htm`
+  binds to `React.createElement`, so the JSX-like syntax is served as-is. Vue 3
+  was shipped in WS4 and is removed.
+- `components/react-library.js` (new) renders the Library; `components/vue-library.js`
+  and `vendor/vue/` are deleted. `components/shared.js` keeps `S` a plain object;
+  `app.js` mounts React when `window.React && window.ReactDOM` are present and the
+  vanilla `components/library.js` otherwise. The module-level `window.React`
+  destructuring is guarded so a blocked vendor build degrades instead of breaking
+  the module graph.
+- `index.html` loads `react`, `react-dom`, `htm`, then `app.js`;
+  `server.py` allows `vendor/react/*.js`; `tests/test_static_assets.py` updated.
+- Two port bugs found and fixed by real-browser testing: React's `style` prop
+  needs an object (a string throws **React error #62** and renders nothing), and
+  React escapes text children by default so untrusted titles stay text.
+- Verification: suite **129/129**; React renders 4 rows / 5 groups; stage filter,
+  search, category select, disclosure toggle and More-filters outside-click all
+  work; `overflowX` 0 at 1366/1100/600/420/320; with `*vendor/react*` blocked the
+  vanilla UI still renders 4 rows with zero console errors and only resource-load
+  events. Docs: `README.md`, `docs/Design Guide.md` §10.1, `docs/USER-MANUAL.md`,
+  `docs/NORTH-STAR.md` §11.16, `docs/UPGRADE-PLAN.md` WS7.
+
 ## 2026-11-23 — manual, trash purge, live UI, Vue frontend (WS0–WS5)
 
 - `git init` on branch `main`, baseline commit `67c1b33`; upgrade work on branch

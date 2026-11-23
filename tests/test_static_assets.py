@@ -29,14 +29,20 @@ class StaticAssetTests(unittest.TestCase):
         finally:
             conn.close()
 
-    def test_vendored_vue_build_is_served(self):
-        status, ctype, body = self.get("/static/vendor/vue/vue.global.prod.js")
-        self.assertEqual(status, 200)
-        self.assertIn("javascript", ctype)
-        self.assertIn(b"vue v3.", body)
+    def test_vendored_react_builds_are_served(self):
+        for path, marker in (
+            ("/static/vendor/react/react.production.min.js", b"React"),
+            ("/static/vendor/react/react-dom.production.min.js", b"ReactDOM"),
+            ("/static/vendor/react/htm.js", b"htm"),
+        ):
+            status, ctype, body = self.get(path)
+            self.assertEqual(status, 200, path)
+            self.assertIn("javascript", ctype)
+            self.assertIn(marker, body)
 
     def test_existing_static_assets_still_served(self):
-        for path in ("/static/app.js", "/static/style.css", "/static/components/library.js"):
+        for path in ("/static/app.js", "/static/style.css",
+                     "/static/components/library.js", "/static/components/react-library.js"):
             self.assertEqual(self.get(path)[0], 200, path)
 
     def test_static_still_rejects_everything_else(self):
@@ -47,7 +53,9 @@ class StaticAssetTests(unittest.TestCase):
 
     def test_index_loads_the_vendored_build(self):
         html = (ROOT / "index.html").read_text(encoding="utf-8")
-        self.assertIn("/static/vendor/vue/vue.global.prod.js", html)
+        self.assertIn("/static/vendor/react/react.production.min.js", html)
+        self.assertIn("/static/vendor/react/react-dom.production.min.js", html)
+        self.assertIn("/static/vendor/react/htm.js", html)
         self.assertIn("/static/app.js", html)
 
 

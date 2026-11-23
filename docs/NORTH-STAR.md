@@ -668,6 +668,31 @@ remain); **Hermes-flavored prompt** is now **Hermes-ready output**; library
 categories read **Videos** and **Shorts / Reels**; and `.drawer .panel-head` now
 reserves 44 px so the ✕ never covers a drawer heading.
 
+### 11.16 React 18 replaces Vue (WS7)
+
+The Library surface moved from Vue 3 to **React 18.3.1** on 2026-11-23. The
+builds are vendored under `vendor/react/` — `react.production.min.js`,
+`react-dom.production.min.js` (both MIT, UMD) and `htm.js` 3.1.1 (MIT) — and
+`static_asset_path` allows `vendor/react/*.js`. `htm` is bound to
+`React.createElement`, so the JSX-like syntax needs **no build step**: the files
+are served as-is, exactly like the Vue build before them. `components/shared.js`
+now keeps the store `S` as a plain object; `components/react-library.js`
+subscribes its mounted components to a `bump()` notification, which `app.js`
+calls from the same `library.render()` entry point the vanilla surface uses.
+`window.React` and `window.ReactDOM` gate the mount; if either is missing,
+`app.js` mounts the original vanilla `components/library.js`. The module-level
+`window.React` destructuring is guarded, so a blocked vendor build degrades to
+vanilla instead of breaking the whole `app.js` module graph.
+
+Two behaviours differ from the Vue version and were fixed during the port:
+React's `style` prop takes an object, not a string (a string throws React error
+#62 and renders nothing), and React escapes text children by default so untrusted
+titles stay text. Verified in a real browser: 4 rows / 5 groups render, stage
+filter, search, category select, disclosure toggle and the outside-click close of
+the More-filters panel all work, `overflowX` is 0 at 1366/1100/600/420/320, and
+blocking `*vendor/react*` leaves the vanilla UI rendering 4 rows with only
+resource-load events and no console errors.
+
 ## 12. Plain-language system guide for an external auditor
 
 This section explains what the software does, what it does not do, where its files

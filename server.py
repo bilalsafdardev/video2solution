@@ -60,7 +60,7 @@ def static_asset_path(rel):
     allowed = rel in {"app.js", "style.css"} or (
         len(parts) == 2 and parts[0] == "components" and js) or (
         # Vendored third-party builds (pinned, committed, no build step).
-        len(parts) == 3 and parts[0] == "vendor" and parts[1] == "vue" and js)
+        len(parts) == 3 and parts[0] == "vendor" and parts[1] in {"vue", "react"} and js)
     if not allowed:
         return None
     path = (APP / rel).resolve()

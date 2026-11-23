@@ -72,8 +72,8 @@ ends in `-direct`.
 | `index.html` | shell only; loads external CSS + JS modules |
 | `style.scss` / `style.css` | source style file / served copy |
 | `app.js`, `components/` | component-based frontend (vanilla ES modules) |
-| `components/vue-library.js` | Vue 3 library surface (used when `vendor/` loads) |
-| `vendor/vue/` | vendored Vue 3.4.38 global build — no build step, no CDN |
+| `components/react-library.js` | React 18 library surface (used when `vendor/` loads) |
+| `vendor/react/` | vendored React 18.3.1 + ReactDOM + htm — no build step, no CDN |
 | `components/live.js` | SSE (`/api/events`) client with polling fallback |
 | `components/manual.js`, `components/trash.js` | Manual and Trash drawers |
 | `docs/USER-MANUAL.md` | in-app manual source of truth (served at `/api/manual`) |
@@ -103,7 +103,7 @@ ends in `-direct`.
   builder; the CLI adapter (`--use-prompt-master`) remains for scripting.
 - Full rules and verification: `docs/NORTH-STAR.md` §11 and `CHANGELOG.md`.
 - Design references (Screenrove + Refcat, with sources and limits): `docs/DESIGN-REFERENCES.md`.
-- The frontend is **Vue 3, vendored** (no Node, no build step); the original vanilla
+- The frontend is **React 18, vendored** (no Node, no build step); the original vanilla
   UI is an automatic fallback if `vendor/` is missing. The library updates live.
 - In-app manual: `docs/USER-MANUAL.md`, served at `/api/manual`. Upgrade history,
   decisions and the verification checklist: `docs/UPGRADE-PLAN.md`.

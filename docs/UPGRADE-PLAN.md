@@ -41,10 +41,11 @@ Three requested upgrades for the `video2solution` mini-app, plus version control
 
 ## 3. Decisions and assumptions
 
-### D1 — Frontend stack: **Vue 3, vendored, no build step**
-"React+Vue" names two frameworks; a single app must pick one. Assumption: **Vue 3**,
-vendored as `vendor/vue.global.prod.js`, mounted incrementally, with the existing
-vanilla UI kept as a fallback if the vendor file is missing.
+### D1 — Frontend stack: **React 18, vendored, no build step**
+"React+Vue" names two frameworks; a single app must pick one. WS4 first shipped
+**Vue 3**; D1 was revised on 2026-11-23 and the stack is now **React 18.3.1** with
+`htm`, vendored under `vendor/react/`, mounted incrementally, with the existing
+vanilla UI kept as a fallback if the vendor files are missing.
 
 Rationale: §2 of `docs/Design Guide.md` says the app must run with only Python,
 `yt-dlp`, `ffmpeg`, `markitdown` and its own `.env`. A vendored asset keeps runtime
@@ -152,8 +153,8 @@ symlink pointing into `library/` is skipped; audit log line written.
 completion, failure and cancellation all surface live; killing the stream falls back to
 polling; the open reader/drawer and scroll position are preserved.
 
-### WS4 — Frontend framework migration (Vue 3, vendored)  ✅ DONE (`ab6b505`)
-**Files (as shipped)**
+### WS4 — Frontend framework migration (Vue 3, vendored)  ✅ DONE (`ab6b505`) — superseded by WS7 (React)
+**Files (as shipped in WS4)**
 - `vendor/vue/vue.global.prod.js` (new, committed) — Vue 3.4.38 global build, MIT.
 - `static_asset_path` extended to allow exactly `vendor/vue/*.js`.
 - `components/vue-library.js` (new) — the Library surface. `intake`, `reader`,
@@ -191,6 +192,24 @@ extension; merge to `main` once verified.
 **Acceptance**: suite green (**129 tests**); no token prefixes; every UI edit
 observed in a real browser; `docs/`, `library/`, `data/`, `trash/` never served.
 
+### WS7 — React 18 replaces Vue  ✅ DONE
+**Files**
+- `vendor/react/react.production.min.js`, `react-dom.production.min.js`,
+  `htm.js` (new, committed) — React 18.3.1 UMD + htm 3.1.1, all MIT.
+- `components/react-library.js` (new) — the Library surface in React + htm.
+- `components/vue-library.js`, `vendor/vue/` (deleted) — superseded.
+- `index.html` — three script tags instead of the single Vue tag.
+- `server.py` — the vendor whitelist now allows `vendor/react/*.js`.
+- `components/shared.js` — store stays a plain object; comment updated.
+- `app.js` — mounts React when `window.React && window.ReactDOM`, else vanilla.
+- `tests/test_static_assets.py` — asserts the three React assets are served and
+  referenced by `index.html`.
+
+**Acceptance**: suite green (**129 tests**); React renders the same 4 rows / 5
+groups as vanilla; filters, search, disclosure and outside-click behave;
+`overflowX` 0 at 1366/1100/600/420/320; blocking `*vendor/react*` falls back to
+the vanilla UI with no console errors; `docs/` still never served.
+
 ---
 
 ## 6. Environment variables
@@ -225,7 +244,7 @@ observed in a real browser; `docs/`, `library/`, `data/`, `trash/` never served.
 
 ## 8. Verification checklist
 
-- [x] `git log --oneline` shows baseline → plan → manual → trash → live → Vue → docs.
+- [x] `git log --oneline` shows baseline → plan → manual → trash → live → Vue → docs → React.
 - [x] `git status` clean; no token prefixes in the tree; `.env` ignored.
 - [x] Suite green (**129 tests**) plus new tests for manual, purge, SSE, assets,
       English output and manual trash selection.
@@ -233,7 +252,7 @@ observed in a real browser; `docs/`, `library/`, `data/`, `trash/` never served.
 - [x] Purge: dry-run changes nothing; real sweep removes only the eligible big file;
       `library/`, `data/`, `.env` untouched; symlink attack blocked; log written.
 - [x] Live: a run updates the row with no reload; failure/cancel surface; fallback works.
-- [x] Vue UI renders; responsive checks pass; vanilla fallback works without `vendor/`.
+- [x] React UI renders; responsive checks pass; vanilla fallback works without `vendor/`.
 - [x] Docs updated and consistent.
 
 ---

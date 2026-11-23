@@ -7,12 +7,10 @@ const baseState = {
   collapsed: new Set(), expanded: new Set(),
   query: '', jobs: [], jobId: null, finishedJob: null,
 }
-// With the vendored Vue build loaded, the store is reactive and the Vue library
-// surface re-renders itself. Without it (or before it loads) it stays a plain
-// object, so the vanilla UI keeps working unchanged.
-export const S = (typeof window !== 'undefined' && window.Vue && window.Vue.reactive)
-  ? window.Vue.reactive(baseState)
-  : baseState
+// With the vendored React builds loaded, the store is a plain object and the
+// React library surface re-renders itself whenever app.js calls render().
+// Without them it stays the same plain object, so the vanilla UI works unchanged.
+export const S = baseState
 
 export const $ = id => document.getElementById(id)
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => (

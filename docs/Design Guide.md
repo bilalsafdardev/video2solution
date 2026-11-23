@@ -147,9 +147,11 @@ Descriptive record of what WS0–WS5 of `docs/UPGRADE-PLAN.md` actually shipped.
 binding rules remain §2; nothing here overrides them.
 
 ### 10.1 Frontend
-- **Vue 3.4.38**, global build vendored at `vendor/vue/vue.global.prod.js` (MIT).
-  No Node, no npm, no build step, no runtime CDN fetch. `app.js` mounts the Vue
-  library surface when `window.Vue` is present and otherwise uses the vanilla
+- **React 18.3.1** (UMD production builds) plus **htm 3.1.1**, vendored under
+  `vendor/react/` (MIT). No Node, no npm, no build step, no runtime CDN fetch:
+  `htm` gives JSX-like syntax bound straight to `React.createElement`.
+  `app.js` mounts the React library surface when `window.React` and
+  `window.ReactDOM` are present and otherwise uses the vanilla
   `components/library.js` — deleting `vendor/` degrades gracefully instead of
   breaking the page.
 - **Live updates:** `GET /api/events` (Server-Sent Events) pushes `job`, `library`
