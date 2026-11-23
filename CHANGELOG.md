@@ -343,7 +343,7 @@ batch is verified.
   exact triggers, manual trash selection, config rows, API row), `README.md`,
   `docs/Design Guide.md` §10, `docs/NORTH-STAR.md` §11.15,
   `docs/UPGRADE-PLAN.md` WS6.
-- Verification: `python3 -m unittest discover -s tests` → **128 passed**;
+- Verification: `python3 -m unittest discover -s tests` → **129 passed**;
   `py_compile` OK; node syntax check OK; `style.css` identical to `style.scss`;
   trash engine probe (selected `.md` deleted, `/etc/hostname` and a symlink
   refused, non-selected `.mp4` untouched); token scan clean.

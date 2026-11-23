@@ -188,7 +188,7 @@ vue-library}.js`, `index.html`, `style.{scss,css}`,
 from Hermes / another AI backend; a small `.mp4` in trash is purge-eligible by
 extension; merge to `main` once verified.
 
-**Acceptance**: suite green (**128 tests**); no token prefixes; every UI edit
+**Acceptance**: suite green (**129 tests**); no token prefixes; every UI edit
 observed in a real browser; `docs/`, `library/`, `data/`, `trash/` never served.
 
 ---
@@ -227,7 +227,7 @@ observed in a real browser; `docs/`, `library/`, `data/`, `trash/` never served.
 
 - [x] `git log --oneline` shows baseline → plan → manual → trash → live → Vue → docs.
 - [x] `git status` clean; no token prefixes in the tree; `.env` ignored.
-- [x] Suite green (**128 tests**) plus new tests for manual, purge, SSE, assets,
+- [x] Suite green (**129 tests**) plus new tests for manual, purge, SSE, assets,
       English output and manual trash selection.
 - [x] Manual opens in-app; `GET /api/manual` works; no traversal.
 - [x] Purge: dry-run changes nothing; real sweep removes only the eligible big file;
