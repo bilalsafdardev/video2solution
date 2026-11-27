@@ -1,27 +1,34 @@
 // Shared state and tiny helpers for all UI components.
 const baseState = {
   items: [], docs: [], badges: { stages: {}, states: {} },
-  current: null, activeTab: 'prompt', selectedFiles: [],
+  current: null, currentDoc: null, activeTab: 'output', selectedFiles: [],
   hiddenVideos: new Set(), hiddenDocs: new Set(), hiddenPlaylists: new Set(),
   filterStage: 'all', filterType: 'all', category: 'all', playlist: 'all', moreOpen: false,
   collapsed: new Set(), expanded: new Set(),
   query: '', jobs: [], jobId: null, finishedJob: null,
+  drawer: null, menu: null, dialog: null, notice: '', noticeKind: '',
+  runStatus: null, liveStatus: '', refreshError: '',
+  trashRevision: 0, reader: {title: 'Reader', kind: 'Select an item', text: '', files: []},
 }
-// With the vendored React builds loaded, the store is a plain object and the
-// React library surface re-renders itself whenever app.js calls render().
-// Without them it stays the same plain object, so the vanilla UI works unchanged.
 export const S = baseState
+const listeners = new Set()
 
-export const $ = id => document.getElementById(id)
+export function subscribe(listener) {
+  listeners.add(listener)
+  return () => listeners.delete(listener)
+}
+
+export function notify() {
+  listeners.forEach(listener => listener())
+}
+
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => (
   {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
-export const clamp = (v,a,b) => Math.min(Math.max(v,a), Math.max(a,b))
 
 export function say(text, kind='') {
-  const m = $('msg')
-  if (!m) return
-  m.textContent = text
-  m.className = kind
+  S.notice = String(text || '')
+  S.noticeKind = kind
+  notify()
 }
 
 export async function api(path, options={}) {
@@ -61,10 +68,6 @@ export function displayedStage(item) {
   const stage = item.stage || 'queued'
   return RUNNING_STAGES.has(stage) && !jobFor(item.slug) ? 'interrupted' : stage
 }
-export function metaTag(text) {
-  return `<span class="tag">${esc(text)}</span>`
-}
-
 export function categoryOf(i) {
   if (i.is_playlist || i.parent) return 'playlists'
   const d = Number(i.duration) || 0
@@ -76,54 +79,4 @@ export function categoryOf(i) {
 
 export function jobFor(slug) {
   return S.jobs.find(j => j.slug === slug || j.id === slug)
-}
-
-export function makeWidths() {
-  let widths = { w1:360, w2:350 }
-  try { Object.assign(widths, JSON.parse(localStorage.getItem('v2s-widths') || '{}')) } catch(e) {}
-  const gutters = [...document.querySelectorAll('.gutter')]
-  const apply = () => {
-    document.documentElement.style.setProperty('--w1', widths.w1 + 'px')
-    document.documentElement.style.setProperty('--w2', widths.w2 + 'px')
-    gutters.forEach(g => {
-      const value = g.dataset.side === '0' ? widths.w1 : widths.w2
-      g.setAttribute('aria-valuenow', String(Math.round(value)))
-    })
-  }
-  apply()
-  const save = () => localStorage.setItem('v2s-widths', JSON.stringify(widths))
-  let drag = null
-  gutters.forEach(g => {
-    const side = g.dataset.side
-    g.setAttribute('tabindex', '0')
-    g.setAttribute('role', 'separator')
-    g.setAttribute('aria-orientation', 'vertical')
-    g.setAttribute('aria-label', side === '0' ? 'Resize intake panel' : 'Resize library panel')
-    g.setAttribute('aria-valuemin', '280')
-    g.addEventListener('keydown', e => {
-      const dir = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
-      if (!dir) return
-      e.preventDefault()
-      const step = 16 * (e.shiftKey ? 3 : 1) * dir
-      if (side === '0') widths.w1 = clamp(widths.w1 + step, 280, Math.max(300, innerWidth-620))
-      else widths.w2 = clamp(widths.w2 + step, 280, Math.max(280, innerWidth-widths.w1-380))
-      apply(); save()
-    })
-    g.addEventListener('pointerdown', e => {
-      drag = {side, x:e.clientX, w1:widths.w1, w2:widths.w2, el:g}
-      g.setPointerCapture(e.pointerId); g.classList.add('drag'); e.preventDefault()
-    })
-    g.addEventListener('pointermove', e => {
-      if (!drag) return
-      const dx = e.clientX - drag.x
-      if (drag.side === '0') widths.w1 = clamp(drag.w1+dx, 280, Math.max(300, innerWidth-620))
-      else widths.w2 = clamp(drag.w2+dx, 280, Math.max(280, innerWidth-widths.w1-380))
-      apply()
-    })
-    const end = () => {
-      if (!drag) return
-      drag.el.classList.remove('drag'); drag = null; save()
-    }
-    g.addEventListener('pointerup', end); g.addEventListener('pointercancel', end)
-  })
 }

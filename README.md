@@ -47,8 +47,9 @@ ends in `-direct`.
 
 ## Prompt output and reruns
 
-- `PROMPT.md` is built from compact local extraction, not a raw transcript/document dump. Evidence excerpts are short and labelled inline (timestamp or filename); source files are unchanged.
-- The AI builder requires the target model to synthesize a result rather than recite the transcript; the deterministic fallback composes from extracted evidence instead. **Hermes-ready output** appends a `## Required Result` contract — but only when the instruction asks to set up a Hermes vault/wiki/knowledge base; otherwise it just sets the target label. See `docs/USER-MANUAL.md` §5.1.
+- Select **Guide**, **Directive**, **Note**, or **Prompt** to create `GUIDE.md`, `DIRECTIVE.md`, `NOTE.md`, or `PROMPT.md`.
+- The AI builder synthesizes source evidence in its own English wording and cites source lines; video timestamps stay in `transcript.md` only. It makes one bounded rewrite if the format is incomplete or prose is copied from a source.
+- Final deliverables require Groq or OpenRouter. If neither is configured, or the AI response fails quality checks, the run fails instead of saving an extractive draft as a finished deliverable. **Hermes-ready output** appends a `## Required Result` contract only for Hermes vault/wiki/knowledge-base setup. See `docs/USER-MANUAL.md` §5.1.
 - Whole-process and prompt-only reruns show the saved intention with **Use stored intention**, **Run with this intention**, and **Cancel**. Transcribe-only and documents-only reruns skip the dialog.
 - A custom intention is saved to the item before its rerun starts. Batch reruns can apply one custom intention to all selected items, or reuse each item's saved one.
 - Uploads are capped at **20 files / 50 MB total** at the picker, server, and ingest layers.
@@ -56,14 +57,12 @@ ends in `-direct`.
   or tick **Deep extraction**): per-chunk `.md` evidence under `extractions/`, then
   one compiled `PROMPT.md`. Re-running with the same instruction reuses the chunks;
   a new instruction archives the old ones to `trash/` instead of reusing.
-- Prompt fallback chain: **Groq → OpenRouter** (free tier, if keyed) → deterministic
-  rule-based builder. Keys come only from the app's own `.env`; every call is
-  recorded (redacted) in `data/ai_calls.jsonl`.
-- **English by default:** a non-English transcript is translated to English.
+- AI provider chain: **Groq → OpenRouter** (when configured). Keys come only
+  from the app's own `.env`; every call is recorded (redacted) in `data/ai_calls.jsonl`.
+- **English is mandatory:** a non-English transcript is translated to English.
   Native captions are translated as text (no audio re-download); audio uses
-  Groq's translations endpoint. The source language is kept in the front matter
-  as `translated_from`, and a failed translation never mislabels the item.
-  Opt out with `V2S_ENGLISH_TRANSCRIPT=false`.
+  Groq's translations endpoint. A failed translation fails ingestion; source-
+  language text is never saved as an English transcript.
 
 ## Layout
 

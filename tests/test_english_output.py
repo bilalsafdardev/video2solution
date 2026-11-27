@@ -14,22 +14,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import document_builder as DB  # noqa: E402
 import ingest  # noqa: E402
 
-ENV_KEYS = ("V2S_ENGLISH_TRANSCRIPT",)
-
-
 class EnglishPolicyTests(unittest.TestCase):
-    def setUp(self):
-        self._saved = {k: os.environ.get(k) for k in ENV_KEYS}
-        for k in ENV_KEYS:
-            os.environ.pop(k, None)
-
-    def tearDown(self):
-        for k, v in self._saved.items():
-            if v is None:
-                os.environ.pop(k, None)
-            else:
-                os.environ[k] = v
-
     # -- deliverable ---------------------------------------------------
 
     def test_system_prompt_demands_english_for_every_intent(self):
@@ -38,26 +23,27 @@ class EnglishPolicyTests(unittest.TestCase):
             self.assertIn("in English", sysmsg, intent)
             self.assertIn("another language", sysmsg, intent)
 
-    def test_english_is_the_default_policy(self):
-        self.assertTrue(ingest.english_enabled())
-
-    def test_opt_out_is_honoured(self):
-        os.environ["V2S_ENGLISH_TRANSCRIPT"] = "false"
-        self.assertFalse(ingest.english_enabled())
+    def test_english_cannot_be_disabled_by_an_environment_override(self):
+        with mock.patch.dict(os.environ, {"V2S_ENGLISH_TRANSCRIPT": "false"}):
+            self.assertEqual(ingest.auto_ladder({"language": "ur"}),
+                             ["captions", "groq-translate", "local"])
 
     # -- engine ladder -------------------------------------------------
 
     def test_auto_ladder_translates_a_non_english_video(self):
-        self.assertEqual(ingest.auto_ladder({"language": "ur"}, True),
+        self.assertEqual(ingest.auto_ladder({"language": "ur"}),
                          ["captions", "groq-translate", "local"])
 
     def test_auto_ladder_keeps_the_original_engine_for_english(self):
-        self.assertEqual(ingest.auto_ladder({"language": "en"}, True),
+        self.assertEqual(ingest.auto_ladder({"language": "en"}),
                          ["captions", "groq", "local"])
-        self.assertEqual(ingest.auto_ladder({}, True), ["captions", "groq", "local"])
+        self.assertEqual(ingest.auto_ladder({}), ["captions", "groq", "local"])
 
-    def test_auto_ladder_keeps_the_source_language_when_opted_out(self):
-        self.assertEqual(ingest.auto_ladder({"language": "ur"}, False),
+    def test_language_names_and_regional_codes_are_normalized(self):
+        self.assertEqual(ingest.normalize_lang("English"), "en")
+        self.assertEqual(ingest.normalize_lang("EN-US"), "en")
+        self.assertEqual(ingest.normalize_lang("Urdu-PK"), "ur")
+        self.assertEqual(ingest.auto_ladder({"language": "English"}),
                          ["captions", "groq", "local"])
 
     def test_native_captions_are_translated_not_re_downloaded(self):
@@ -69,7 +55,6 @@ class EnglishPolicyTests(unittest.TestCase):
                                return_value=([(0.0, "long arabic text")], "en",
                                              "captions-translated")) as tr, \
              mock.patch.object(ingest, "groq_path") as gq, \
-             mock.patch.object(ingest, "english_enabled", return_value=True), \
              mock.patch.object(ingest, "yt_meta", return_value={"id": "x", "language": "ar"}), \
              mock.patch.object(ingest.V, "find_by_video_id", return_value=None), \
              mock.patch.object(ingest.V, "set_state") as st, \
@@ -83,35 +68,30 @@ class EnglishPolicyTests(unittest.TestCase):
         self.assertEqual(wt.call_args[1].get("translated_from"), "ar")
         self.assertEqual(st.call_args[1].get("transcript_lang"), "en")
 
-    def test_failed_translation_keeps_the_source_language(self):
-        # A translation that fails (short captions, dropped markers, cap) must
-        # not throw away the only transcript the item has.
-        src = [(0.0, "نص عربي طويل جداً يحتوي على كلمات مختلفة عديدة")]
+    def test_failed_translation_never_writes_a_non_english_transcript(self):
         with mock.patch.object(ingest, "captions_path",
-                               return_value=(src, "ar", "captions-native")), \
+                               return_value=([(0.0, "نص عربي طويل جداً يحتوي على كلمات مختلفة عديدة")],
+                                             "ar", "captions-native")), \
              mock.patch.object(ingest, "translate_lines",
                                side_effect=ingest.IngestError(
                                    "translation lost 1 of 1 lines", retryable=True)), \
              mock.patch.object(ingest, "groq_path",
-                               return_value=(None, "ar", "groq")), \
+                               side_effect=ingest.IngestError(
+                                   "translation unavailable", retryable=True)), \
              mock.patch.object(ingest, "voxtype_path",
                                side_effect=ingest.IngestError("no english audio",
                                                               retryable=True)), \
-             mock.patch.object(ingest, "english_enabled", return_value=True), \
              mock.patch.object(ingest, "yt_meta", return_value={"id": "x", "language": "ar"}), \
              mock.patch.object(ingest.V, "find_by_video_id", return_value=None), \
              mock.patch.object(ingest.V, "set_state") as st, \
              mock.patch.object(ingest, "write_transcript") as wt:
             with tempfile.TemporaryDirectory() as td:
                 res = ingest.ingest_single("http://y", td, engine="auto")
-        self.assertTrue(res["ok"], res)
-        self.assertEqual(res["transcript_lang"], "ar")
-        self.assertIsNone(res["translated_from"])
-        self.assertIsNotNone(res["translation_error"])
-        self.assertEqual(wt.call_args[0][1], src)
-        self.assertEqual(st.call_args[1].get("transcript_lang"), "ar")
-        self.assertEqual(st.call_args[1].get("translation_error"),
-                         "translation lost 1 of 1 lines")
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["state"], "failed")
+        self.assertIn("translation lost", res["reason"])
+        wt.assert_not_called()
+        self.assertEqual(st.call_args.args[1], "failed")
 
     # -- translate_lines ----------------------------------------------
 
@@ -137,7 +117,7 @@ class EnglishPolicyTests(unittest.TestCase):
             with self.assertRaises(ingest.IngestError):
                 ingest.translate_lines(lines, "ar")
 
-    def test_translate_lines_cap_keeps_the_source_language(self):
+    def test_translate_lines_cap_rejects_non_english_fallback(self):
         lines = [(0.0, "x" * (ingest.TRANS_MAX_CHARS + 1))]
         with self.assertRaises(ingest.IngestError) as cm:
             ingest.translate_lines(lines, "ar")
@@ -178,6 +158,13 @@ class EnglishPolicyTests(unittest.TestCase):
                                     "captions-manual-en", "en", "http://y")
             self.assertNotIn("translated_from",
                              (Path(td) / "transcript.md").read_text(encoding="utf-8"))
+
+    def test_write_transcript_rejects_non_english_content_language(self):
+        with tempfile.TemporaryDirectory() as td:
+            with self.assertRaises(ingest.IngestError):
+                ingest.write_transcript(Path(td), [(0.0, "مرحبا")],
+                                        {"id": "x", "title": "T"},
+                                        "captions-native", "ar", "http://y")
 
 
 if __name__ == "__main__":

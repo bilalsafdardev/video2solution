@@ -4,9 +4,9 @@
 
 ## 1. Purpose & scope
 
-A local, on-demand web app (`server.py` + browser UI) that turns a YouTube link and/or uploaded files, plus an instruction, into one reviewed `PROMPT.md` a human hands to an AI agent (Hermes or otherwise). The app's job ends at producing that file. It does not run the agent, choose a model for the downstream work, or build anything itself.
+A local, on-demand web app (`server.py` + browser UI) that turns a YouTube link and/or uploaded files, plus an instruction, into one reviewed Markdown deliverable: Guide, Directive, Note, or Prompt. The app's job ends at producing that file. It does not run an agent, choose a model for downstream work, or build anything itself.
 
-**Non-goals (explicitly out of scope for this build):** authentication, hosting/deployment, a new dark-mode toggle (one theme only), auto-sending PROMPT.md anywhere, running as a background daemon, depending on any agent runtime (Hermes, Claude Code, OpenCode) to function.
+**Non-goals (explicitly out of scope for this build):** authentication, hosting/deployment, a new dark-mode toggle (one theme only), auto-sending deliverables anywhere, running as a background daemon, depending on any agent runtime (Hermes, Claude Code, OpenCode) to function.
 
 ## 2. Hard rules (binding)
 
@@ -18,7 +18,7 @@ A local, on-demand web app (`server.py` + browser UI) that turns a YouTube link 
 6. **Crash-resumable.** Every stage writes `status.json` before and after running. Re-running skips completed stages unless forced.
 7. **One transcript, one engine, per item.** Never keep captions and a transcript side by side.
 8. **Verify before done.** No stage is marked complete without real output to point to (a file on disk, a passing test) — not an assumption.
-9. **Agent-agnostic output by default.** `PROMPT.md`'s baseline template contains no Hermes-specific vocabulary; the **Hermes-ready output** variant is opt-in, not the default, so the artifact is useful regardless of which agent receives it.
+9. **Explicit output contract.** Each run selects Guide, Directive, Note, or Prompt; Prompt is the default. Hermes-ready targeting remains opt-in.
 
 ## 3. Dependency boundary
 
@@ -103,17 +103,19 @@ Section labels (`WORKFLOW`, `SOURCE`, `ADDITIONAL FILES`) should be *meta*-weigh
 | Filter bar | segmented primary + "More filters" overflow, counts per option | Linear list filters |
 | Library group (playlist/course) | collapsible, chevron, child count badge | Notion nested pages |
 | New Run | drawer/overlay, not pinned column | — |
-| Reader | slide-over panel, tabs (Prompt / Transcript / Files) | — |
+| Reader | slide-over panel, selected deliverable / Transcript / Files | — |
 | Quota indicator | small persistent meter (Groq audio-seconds used / daily budget) | — |
 
 ## 6. Component inventory (maps to current files)
 
-- `components/intake.js` → New Run drawer (URL, instruction, engine, attachments)
-- `components/library.js` → filter bar + grouped list + badges
-- `components/reader.js` → slide-over, tabbed (Prompt/Transcript/Files)
-- `components/jobs.js` → live stage tracker, quota meter
-- `components/dialogs.js` → confirm (remove/trash), rerun-instruction dialog
-- `components/shared.js` → badge, tag, chip, thumbnail primitives — this is where the status-vs-metadata visual distinction (§5.1) must be enforced once, centrally, so every surface stays consistent
+- `components/react-app.js` → single React root for the header, library, drawers, menus and dialogs
+- `components/intake.js` → New Run drawer and Guide/Directive/Note/Prompt selector
+- `components/react-library.js` → grouped library, filters, playlist controls and action menus
+- `components/reader.js` → slide-over with Deliverable/Transcript/Files tabs
+- `components/trash.js` → unified selectable tree of trashed items and their files
+- `components/jobs.js` + `components/live.js` → event-driven shared state with polling fallback
+- `components/dialogs.js` → viewport-aware action menu and React confirmation dialogs
+- `components/shared.js` → shared state, status labels and notifications
 
 ## 7. Pre-build checklist (DO → VERIFY, matching existing SOP style)
 
@@ -123,7 +125,7 @@ Section labels (`WORKFLOW`, `SOURCE`, `ADDITIONAL FILES`) should be *meta*-weigh
 4. DO: wire thumbnails into library rows from existing yt-dlp metadata. VERIFY: no new network call added.
 5. DO: implement the primary/overflow filter split. VERIFY: fewer than 5 always-visible filter controls.
 6. DO: write `scripts/ai_client.py` with Groq only first. VERIFY: one real call, real output, logged — before adding OpenRouter as fallback.
-7. DO: write the agent-agnostic default `PROMPT.md` template; make the Hermes-ready variant opt-in. VERIFY: a generated prompt reads sensibly with no Hermes-specific vocabulary in the default output.
+7. DO: validate each explicit output contract. VERIFY: Guide includes numbered steps, prerequisites and verification; Directive uses MUST/SHOULD; Note includes source references; Prompt has System/User sections.
 8. DO: test the actual 1366×768 layout (not just a resized browser window) at each major breakpoint.
 
 ## 8. Open decisions (confirm before coding, don't guess)
@@ -143,22 +145,20 @@ Section labels (`WORKFLOW`, `SOURCE`, `ADDITIONAL FILES`) should be *meta*-weigh
 
 ## 10. Shipped operational surface (2026-11-23)
 
-Descriptive record of what WS0–WS5 of `docs/UPGRADE-PLAN.md` actually shipped. The
+Descriptive record of what the upgrade plan shipped. The
 binding rules remain §2; nothing here overrides them.
 
 ### 10.1 Frontend
 - **React 18.3.1** (UMD production builds) plus **htm 3.1.1**, vendored under
   `vendor/react/` (MIT). No Node, no npm, no build step, no runtime CDN fetch:
   `htm` gives JSX-like syntax bound straight to `React.createElement`.
-  `app.js` mounts the React library surface when `window.React` and
-  `window.ReactDOM` are present and otherwise uses the vanilla
-  `components/library.js` — deleting `vendor/` degrades gracefully instead of
-  breaking the page.
+  `index.html` provides one `#app` root, and `components/react-app.js` mounts
+  the complete UI with `ReactDOM.createRoot`. React is required; the duplicate
+  vanilla library renderer and fallback path have been removed.
 - **Live updates:** `GET /api/events` (Server-Sent Events) pushes `job`, `library`
-  and `trash` events; `components/live.js` listens and calls `jobsRefresh()`. If the
-  stream is unavailable or drops, a 1.2 s poll takes over.
-  `jobsRefresh()` refreshing `/api/library` is load-bearing: badge-only polling was
-  the root cause of "the UI needs a whole page refresh".
+  and `trash` events; `components/live.js` refreshes the API-backed shared store
+  and React renders affected surfaces without a page reload. A 1.2 s polling
+  fallback keeps the UI current if the stream is unavailable.
 
 ### 10.2 HTTP endpoints
 - **Read:** `/api/library`, `/api/documents`, `/api/document`, `/api/badges`,
@@ -167,9 +167,9 @@ binding rules remain §2; nothing here overrides them.
 - **Mutate:** `/api/run`, `/api/ingest`, `/api/upload`, `/api/retry`, `/api/rerun`,
   `/api/duplicate`, `/api/remove`, `/api/job/stop`, `/api/stop`, `/api/trash/purge`.
 - `/api/trash/purge` requires `{"confirm": true}`; `{"dry_run": true}` only
-  reports. `{"paths": [...]}` deletes exactly those files — regular files inside
-  `trash/` only, symlinks and escapes refused; with no `paths` it runs the 24 h
-  rule instead.
+  reports. `{"paths": [...]}` deletes exactly the selected files or item
+  directories inside `trash/`; symlinks, directories containing symlinks, and
+  escapes are refused. With no `paths` it runs the 24 h rule instead.
 - `docs/` is **not** reachable through `/static`; `/api/manual` is an exact-path
   route that returns `docs/USER-MANUAL.md`.
 
@@ -178,17 +178,18 @@ binding rules remain §2; nothing here overrides them.
 `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `V2S_AI_MODEL`, `V2S_OPENROUTER_MODEL`,
 `V2S_GROQ_TRANSCRIPTION_MODEL`, `V2S_GROQ_TRANSLATION_MODEL`,
 `V2S_TPM_BUDGET`, `V2S_GROQ_MIN_GAP`, `V2S_TRANSLATION_GAP`,
-`V2S_PORT`, `VS_LIBRARY`, `V2S_TRASH_PURGE_*`, `V2S_ENGLISH_TRANSCRIPT`.
+`V2S_PORT`, `VS_LIBRARY`, `V2S_TRASH_PURGE_*`.
 
 ### 10.4 English outputs
 Transcripts and deliverables are English regardless of input language. A
 non-English video never reaches the original-language audio engine: native
 captions are translated as text via the AI client (chunked, `[[n]]`-anchored so
 timestamps cannot shift), and audio falls back to Groq's translations endpoint.
-`translate_lines()` refuses past 60,000 chars and on any lost line, so a failure
-keeps the source language and is recorded rather than mislabelling the item.
-`document_builder._system()` always instructs the model to write the deliverable
-in English. Opt out with `V2S_ENGLISH_TRANSCRIPT=false` or `--no-english`.
+`translate_lines()` refuses past 60,000 chars and on any lost line; failure stops
+ingestion instead of writing non-English text. `document_builder` requires a
+configured AI provider for final output, synthesizes the extracted knowledge in
+original English wording, uses source-line citations, strips video timestamps,
+and rejects copied or structurally invalid output after one bounded rewrite.
 Honest limit: `classify()` and `_hermes_vault_setup()` are English-regex based,
 so a non-English *instruction* may classify as the default intent.
 
@@ -198,8 +199,8 @@ Only `APP/trash/`, regular files, never symlinks. Eligible when age-in-trash ≥
 extension). `library/`, `data/`, `.env` and the project root are never scanned.
 Every action is appended to `data/trash_purge.jsonl`.
 
-Separately, the Trash drawer's **All files** list lets you tick any regular file
-— including small `.md` / `.json` — and delete exactly those with
-**Delete selected**. That path also refuses symlinks and anything resolving
-outside `trash/`, and still requires `confirm: true`. An empty selection falls
-back to the 24 h rule rather than deleting everything.
+Separately, the Trash drawer presents one selectable tree of trashed items and
+their files. **Delete selected** can remove a selected file or an entire selected
+item directory, including small `.md` / `.json` files. It refuses symlinks,
+directories containing symlinks, and anything resolving outside `trash/`; the
+API requires `confirm: true`. Automatic purge remains a separate action.

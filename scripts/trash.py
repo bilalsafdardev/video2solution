@@ -19,6 +19,7 @@ they reach disk; this sweep is a defensive net for files that end up in trash.
 """
 import json
 import os
+import shutil
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -85,6 +86,13 @@ def _walk(root):
             except OSError:
                 continue
             yield p
+
+
+def _contains_symlink(root):
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        if any((Path(dirpath) / name).is_symlink() for name in (*dirnames, *filenames)):
+            return True
+    return False
 
 
 def _top_entries(root):
@@ -183,10 +191,10 @@ def all_files(trash_root=None, now=None, cfg=None):
 
 
 def purge_paths(paths, dry_run=False, trash_root=None):
-    """Delete exactly the named files, and only if each is a regular file in trash.
+    """Delete exactly the named files or item directories, and only within trash.
 
-    Symlinks, directories and anything resolving outside the trash root are
-    refused and reported in the returned entry rather than deleted.
+    Symlinks and anything resolving outside the trash root are refused and
+    reported in the returned entry rather than followed or deleted.
     """
     root = Path(trash_root or trash_dir()).resolve()
     acted = []
@@ -201,17 +209,30 @@ def purge_paths(paths, dry_run=False, trash_root=None):
                 p = V.APP_ROOT / p
             if p.is_symlink():
                 raise ValueError("symlink refused")
+            for ancestor in p.parents:
+                if ancestor == root:
+                    break
+                if ancestor.is_symlink():
+                    raise ValueError("symlink path refused")
             real = p.resolve()
-            if real != root and root not in real.parents:
+            if real == root or root not in real.parents:
                 raise ValueError("outside trash")
-            if not real.is_file():
-                raise ValueError("not a regular file")
+            mtime = real.stat().st_mtime
+            if real.is_dir():
+                if _contains_symlink(real):
+                    raise ValueError("directory contains symlink")
+                files = list(_walk(real))
+                entry["bytes"] = sum(f.stat().st_size for f in files)
+                if not dry_run:
+                    shutil.rmtree(real)
+            elif real.is_file():
+                entry["bytes"] = real.stat().st_size
+                if not dry_run:
+                    real.unlink()
+            else:
+                raise ValueError("not a regular file or directory")
             entry["path"] = str(real)
-            st = real.stat()
-            entry["bytes"] = st.st_size
-            entry["age_hours"] = round((time.time() - st.st_mtime) / 3600.0, 2)
-            if not dry_run:
-                real.unlink()
+            entry["age_hours"] = round((time.time() - mtime) / 3600.0, 2)
         except (OSError, ValueError) as exc:
             entry["error"] = str(exc)
         log_action(entry)
@@ -238,7 +259,7 @@ def listing(trash_root=None):
                     files = 1
                 except OSError:
                     pass
-            items.append({"name": child.name, "bytes": size, "files": files,
-                          "mtime": st.st_mtime})
+            items.append({"name": child.name, "path": str(child), "is_dir": child.is_dir(),
+                          "bytes": size, "files": files, "mtime": st.st_mtime})
             total += size
     return {"root": str(root), "items": items, "total_bytes": total}

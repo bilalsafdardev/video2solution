@@ -8,18 +8,15 @@ It is also reachable from the header: **Manual**._
 ## 1. What it does
 
 `video2solution` turns a YouTube link (and/or uploaded files) plus one instruction
-into a single reviewed Markdown document (`PROMPT.md`) that you can hand to any AI
-agent or keep in an Obsidian vault.
+into one of four Markdown deliverables: a step-by-step **Guide**, operational
+**Directive**, source-referenced **Note**, or downstream **Prompt**.
 
 Everything runs locally. There is no account, no cloud, and no daemon. A run is
 cancellable at any stage, and every stage writes its state to `status.json` so a
 stop never leaves a half-state.
 
-The **Library** is rendered with **React 18**, served from builds vendored at
-`vendor/react/` — **no Node, no npm install, no build step**.
-Intake, reader, manual and trash are still the original vanilla components and can
-migrate later. If the vendored file is ever missing, the app falls back to the
-vanilla library, so the page still works.
+The entire interface is rendered under one **React 18** root, using builds
+vendored at `vendor/react/` — **no Node, no npm install, no build step**.
 
 The library updates **live**. The server pushes events over `GET /api/events`
 (Server-Sent Events); the browser re-renders only what changed, with no page
@@ -31,10 +28,11 @@ UI never depends on the push channel being healthy.
 Transcripts and deliverables are **English regardless of the input language**. A
 non-English video never reaches the original-language audio engine: native
 captions are translated as text (cheap, no audio re-download), and audio falls
-back to Groq's translations endpoint. The source language is recorded in the
-transcript front matter as `translated_from`, and a translation failure never
-mislabels the item — the source language is kept and the error is written to
-`status.json`. Opt out with `V2S_ENGLISH_TRANSCRIPT=false` or `--no-english`.
+back to Groq's English translation endpoint. The transcript front matter records
+`translated_from`; transcript timecodes are preserved in `transcript.md`. If no
+engine can produce English, ingestion fails and does not save the source-language
+text. Final deliverables are synthesized in English, cite source line numbers,
+and omit video timestamps.
 
 ---
 
@@ -42,7 +40,7 @@ mislabels the item — the source language is kept and the error is written to
 
 - **Python 3**
 - **`yt-dlp`**, **`ffmpeg`**, **`markitdown`** on `PATH`
-- **`.env`** in the project root with your Groq key (optional — see §12)
+- **`.env`** in the project root with a Groq or OpenRouter key for final deliverables (see §12)
 - **Nothing else.** The React builds are committed under `vendor/`; there is no
   Node/npm step and nothing is fetched from a CDN at runtime.
 
@@ -60,10 +58,11 @@ Start it with `./start.sh` or `python3 server.py`, then open
 2. Choose a **Workflow** (A or B — see §4).
 3. Paste a **YouTube URL** (Workflow A only).
 4. Write an **Instruction** — what you want done with the material.
-5. Pick a **Transcript engine** (Workflow A only).
-6. Optionally drop **files** (PDF, Word, Excel, slides, images, notes).
-7. Optionally set the **Options** (§5).
-8. Click **Run workflow**.
+5. Choose a **Deliverable** type: Guide, Directive, Note, or Prompt.
+6. Pick a **Transcript engine** (Workflow A only).
+7. Optionally drop **files** (PDF, Word, Excel, slides, images, notes).
+8. Optionally set the **Options** (§5).
+9. Click **Run workflow**.
 
 A duplicate check runs first; if it finds a possible duplicate you can **Redo
 anyway**.
@@ -92,6 +91,7 @@ Workflow B skips video entirely, so no URL is required.
 | **YouTube URL** | Video or playlist link (required for A) |
 | **Instruction** | Required. What the output should do |
 | **Transcript engine** | `auto` (captions → Groq → offline), `captions only (free)`, `Groq`, `Groq → English`, `offline` |
+| **Deliverable** | Guide (numbered steps, prerequisites and verification), Directive (MUST/SHOULD policy), Note (source-referenced takeaways), or Prompt (System/User pair). Prompt is the default |
 | **Files** | Up to **20 files / 50 MB total** — PDF, Word, Excel, slides, images, notes |
 | **Input is a playlist** | Reveals playlist mode |
 | **Playlist mode** | `parallel` (up to 3 at once) or `sequential` (1-by-1) |
@@ -129,7 +129,7 @@ no other Hermes-specific transformation to apply.
 | `queued` | Queued | Waiting to start |
 | `transcribing` | Transcribing | Fetching captions / transcribing audio |
 | `documents` | Documents | Converting attachments |
-| `prompting` | Building prompt | Synthesizing `PROMPT.md` |
+| `prompting` | Building deliverable | Synthesizing the selected output type |
 | `ready` | Ready | Finished; output is on disk |
 | `failed` | Failed | Stopped with an error (often retryable) |
 | `cancelled` | Stopped | You pressed Stop |
@@ -145,13 +145,14 @@ blueprint-ready → building → verifying → done` (plus `archived`, `failed`)
 - **Filters:** All / Active / Ready / Failed, plus type, category (**Videos** /
   **Shorts / Reels** / courses / playlists), and playlist.
 - **Search** filters by title.
-- Click a row to open the **Reader** (Prompt / Transcript / Files).
+- Click a row to open the **Reader** (selected deliverable / Transcript / Files).
 - Per-item menu: select, hide, group, **rerun steps**, **remove**.
 - **Live:** rows, badges and the header **■ Stop** button update on their own — no
   page refresh. Header **Manual** and **Trash** open their drawers.
 - **Trash** drawer: what is in `trash/`, which files the 24 h purge would remove,
-  plus **Dry run** and **Purge now** (confirmation required). A separate
-  **All files** list has tick-boxes for deleting anything by hand. See §9.
+  plus **Dry run** and **Purge eligible** (confirmation required). The unified
+  item/file tree lets you select individual files or whole trashed directories.
+  See §9.
 
 ### Retry vs Rerun
 
@@ -174,7 +175,7 @@ Each item folder can contain:
 | File | What it is |
 |---|---|
 | `transcript.md` | The transcript (one per item) |
-| `PROMPT.md` | The final deliverable |
+| `GUIDE.md`, `DIRECTIVE.md`, `NOTE.md`, or `PROMPT.md` | The selected final deliverable; one file is generated per item |
 | `BLUEPRINT.md` | Blueprint output |
 | `instruction.txt` | Your instruction |
 | `meta.json`, `status.json` | Metadata and stage state |
@@ -209,13 +210,13 @@ Because big files can accumulate there, an automatic purge runs **only inside
 
 Small files (`.md`, `.json`) in trash are **not** purged automatically.
 
-**Manual selection.** The **All files** list shows every regular file in `trash/`
-with its size, age, and whether the 24 h rule would take it. Tick any of them —
-including small `.md` / `.json` — and press **Delete selected**. It asks for
-confirmation, deletes exactly the ticked files, and writes each one to
-`data/trash_purge.jsonl` with `reason: "selected"`. It refuses symlinks and
-anything that resolves outside `trash/`. An empty selection falls back to the
-24 h rule rather than deleting everything.
+**Manual selection.** The Trash drawer presents a selectable tree of trashed
+items and their files. Select an item to delete its whole directory, or select
+individual files — including small `.md` / `.json` — then press **Delete
+selected**. It asks for confirmation and writes each deletion to
+`data/trash_purge.jsonl`. It refuses symlinks, directories containing symlinks,
+and anything that resolves outside `trash/`. Automatic purge is a separate
+action and only runs on eligible files.
 
 > Uploads over 50 MB are rejected before they reach disk, and YouTube audio never
 > persists (it is downloaded to a scratch dir and deleted after extraction). The
@@ -230,9 +231,9 @@ anything that resolves outside `trash/`. An empty selection falls back to the
 | Upload cap | 20 files / 50 MB total |
 | Transcript chunk size | 24 MB per Groq audio call |
 | App-side Groq text budget | 6000 estimated tokens/min by default (`V2S_TPM_BUDGET`); this is not an account quota |
-| Output cap | 2048 tokens (one bounded retry at 4096, then a rule-based fallback) |
+| Output cap | 2048 tokens (one bounded retry at 4096) |
 | Deep extraction | auto-above 20,000 chars; brief capped at 12,000 chars |
-| Translation cap | 60,000 chars per transcript; past that the source language is kept and the error is recorded |
+| Translation cap | 60,000 chars per transcript; above this, ingestion fails without saving non-English text |
 
 Guarantees that protect you from partial or stale output:
 
@@ -240,9 +241,10 @@ Guarantees that protect you from partial or stale output:
 - A **client-side rolling budget** paces text calls; an impossible reservation
   fails immediately. Groq limits vary by account and model. On `429`, the run is
   marked retryable, any `Retry-After` hint is shown, and it never retries in a loop.
-- Truncated output (`finish_reason: length`) is retried **once**, then falls back
-  to a deterministic builder.
-- Every artifact (`PROMPT.md`, `transcript.md`, `instruction.txt`, playlist index)
+- Truncated output (`finish_reason: length`) is retried **once**. The app also
+  allows one bounded rewrite for copied source phrasing or an invalid format;
+  persistent quality failures are surfaced and never saved as final output.
+- Every artifact (selected deliverable, `transcript.md`, `instruction.txt`, playlist index)
   is written **atomically** (temp file + fsync + rename), so a crash cannot leave a
   half file.
 - A deliverable must pass a **completion check** (front matter, heading, sections,
@@ -291,7 +293,6 @@ but very long sources are still summarized rather than reproduced verbatim.
 | `V2S_TRASH_PURGE_MIN_BYTES` | `52428800` | 50 MB size threshold |
 | `V2S_TRASH_PURGE_INTERVAL_MIN` | `15` | Sweep interval |
 | `V2S_TRASH_PURGE_DRY_RUN` | `false` | Log-only mode |
-| `V2S_ENGLISH_TRANSCRIPT` | `true` | Translate a non-English transcript to English |
 
 Copy `.env.example` to `.env` and fill in only what you need.
 
@@ -301,13 +302,13 @@ Copy `.env.example` to `.env` and fill in only what you need.
 
 | Symptom | What it means | What to do |
 |---|---|---|
-| `413 Request too large` | Prompt exceeded the model's TPM | The app already sends a digest; retry. It falls back to a rule-based builder if it persists |
+| `413 Request too large` | Prompt exceeded the model's TPM | The app sends a compact digest; wait or reduce source size and retry. No extractive fallback is saved as final |
 | `429` / rate limit | Free-tier limit hit | Wait; the run is marked retryable. **Retry** reuses the transcript |
 | Run stops mid-way | You pressed Stop, or a chunk failed | State is preserved. **Retry** continues from the last good stage |
 | `Failed` with `retryable` | A transient error | **Retry** |
 | No captions | Video has no captions | The engine falls back to Groq, then offline |
-| Transcript not English | Translation failed or exceeded the 60,000-char cap | The source language is kept and `status.json` records the error; re-run, or set `V2S_ENGLISH_TRANSCRIPT=false` |
-| Output looks incomplete | The model hit the output cap | It retries once, then uses the deterministic builder |
+| Transcript not English | Translation failed or exceeded the 60,000-char cap | The run fails without saving non-English text; retry with working translation access or an English caption track |
+| Output looks incomplete or copied | The model response failed format or synthesis checks | The app attempts one rewrite; if it still fails, the run is marked failed rather than saved |
 | Chunk evidence looks partial | A deep-extraction run was interrupted | Re-run; it resumes from the last completed chunk |
 
 ---
@@ -335,11 +336,11 @@ The UI talks to these local endpoints. Nothing is exposed beyond this machine.
 | `GET` | `/api/trash` | Trash listing, purge candidates, last/next sweep |
 | `GET` | `/api/jobs` · `/api/job?id=` | Job list / one job |
 | `GET` | `/api/events` | **SSE stream** — `job`, `library`, `trash` events |
-| `GET` | `/api/item?slug=` · `/api/blueprint` · `/api/transcript` · `/api/prompt` · `/api/file` | Item detail and artifacts |
+| `GET` | `/api/item?slug=` · `/api/blueprint` · `/api/transcript` · `/api/output` · `/api/file` | Item detail and artifacts |
 | `POST` | `/api/run` · `/api/ingest` · `/api/upload` | Start a run / ingest |
 | `POST` | `/api/retry` · `/api/rerun` · `/api/duplicate` | Resume or re-run |
 | `POST` | `/api/remove` · `/api/job/stop` · `/api/stop` | Move to `trash/` · stop a job |
-| `POST` | `/api/trash/purge` | Requires `{"confirm": true}`; `{"dry_run": true}` previews; `{"paths": [...]}` deletes exactly those files, otherwise the 24 h rule runs |
+| `POST` | `/api/trash/purge` | Requires `{"confirm": true}`; `{"dry_run": true}` previews; `{"paths": [...]}` deletes selected files or item directories, otherwise the 24 h rule runs |
 
 `docs/` is **not** reachable through `/static`; the manual is served only by the
 exact `/api/manual` route.

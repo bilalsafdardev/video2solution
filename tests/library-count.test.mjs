@@ -2,8 +2,9 @@ import { readFile } from "node:fs/promises"
 import assert from "node:assert/strict"
 import { playlistCount } from "../components/library-count.js"
 
-const library = await readFile(new URL("../components/library.js", import.meta.url), "utf8")
-assert.match(library, /playlistCount\(rows\)/, "library must use the playlist-count helper")
+const library = await readFile(new URL("../components/react-library.js", import.meta.url), "utf8")
+assert.match(library, /playlistCount\(groups\[c\[0\]\]\)/,
+  "React library must use the playlist-count helper")
 
 const rows = [
   { slug: "course", is_playlist: true, parent: "" },

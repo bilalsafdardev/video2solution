@@ -155,10 +155,10 @@ select { min-width:0; text-overflow:ellipsis; appearance:auto }
 .group-head .num { color:var(--link); font-variant-numeric:tabular-nums }
 .group.is-empty .group-head { color:var(--subtle) }
 .disclosure-row { display:flex; align-items:center; gap:var(--space-1); margin-bottom:var(--space-1) }
-.disclosure { flex:1; min-width:0; display:flex; align-items:center; gap:var(--space-2); border:1px solid transparent; border-radius:var(--radius-md); background:transparent; color:var(--fg); padding:8px 10px; text-align:left; font-size:var(--fs-base); font-weight:650; transition:background var(--motion-fast),border-color var(--motion-fast),transform var(--motion-fast) }
+.disclosure { flex:1; min-width:0; min-height:44px; display:flex; align-items:center; gap:var(--space-2); border:1px solid transparent; border-radius:var(--radius-md); background:transparent; color:var(--fg); padding:8px 10px; text-align:left; font-size:var(--fs-base); font-weight:650; transition:background var(--motion-fast),border-color var(--motion-fast),transform var(--motion-fast) }
 .disclosure:hover { background:var(--panel2); border-color:var(--line) }
 .disclosure:active { transform:scale(.99) }
-.chevron { width:14px; flex:0 0 14px; color:var(--link); font-size:var(--fs-sm); transition:transform var(--motion-base) ease-out }
+.chevron { width:20px; flex:0 0 20px; color:var(--link); font-size:18px; line-height:1; text-align:center; transition:transform var(--motion-base) ease-out }
 .disclosure[aria-expanded="false"] .chevron { transform:rotate(-90deg) }
 .disclosure-title { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .subgroup { margin:var(--space-2) 0 var(--space-3); border-left:2px solid var(--line); padding-left:var(--space-2) }
@@ -180,6 +180,7 @@ select { min-width:0; text-overflow:ellipsis; appearance:auto }
 .row .t,.row-title { display:block; min-width:0; font-weight:650; font-size:var(--fs-base); line-height:var(--lh-tight); overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .acts { display:flex; gap:var(--space-1); flex:0 0 auto }
 .acts button { font-size:var(--fs-xs); padding:4px 6px; min-width:28px; min-height:28px; border:1px solid var(--line); border-radius:var(--radius-sm); background:var(--panel3); color:var(--mut) }
+.acts .menu-btn,.disclosure-row > .menu-btn { min-width:44px; min-height:44px; padding:4px; font-size:20px; line-height:1 }
 .acts button:hover { border-color:var(--link); color:var(--fg) }
 .acts .cancel { color:var(--warn); border-color:#78500f }
 .row .m,.row-meta { display:flex; flex-wrap:wrap; gap:var(--space-1); margin-top:var(--space-2) }
@@ -223,7 +224,7 @@ select { min-width:0; text-overflow:ellipsis; appearance:auto }
 
 /* trash drawer */
 .trash-drawer .panel { width:min(760px, 96vw) }
-.trash-scroll { overflow-y:auto }
+.trash-scroll { flex:1; min-height:0; overflow-y:auto }
 .trash-summary { display:flex; flex-wrap:wrap; gap:var(--space-3); align-items:baseline; margin-bottom:var(--space-3) }
 .trash-stat { display:flex; flex-direction:column; min-width:72px }
 .trash-stat b { font-size:var(--fs-md); font-weight:700 }
@@ -235,15 +236,16 @@ select { min-width:0; text-overflow:ellipsis; appearance:auto }
 .trash-row { display:flex; flex-direction:column; gap:2px; border:1px solid var(--line); border-radius:var(--radius-sm); padding:6px 8px; background:var(--panel2) }
 .trash-name { font-size:var(--fs-sm); overflow-wrap:anywhere }
 .trash-meta { font-size:var(--fs-xs); color:var(--subtle) }
-.trash-row.pick { flex-direction:row; align-items:flex-start; gap:var(--space-2); cursor:pointer }
-.trash-row.pick input { width:16px; height:16px; margin-top:1px; flex:0 0 auto }
+.trash-row.pick { min-height:44px; flex-direction:row; align-items:center; gap:var(--space-2); cursor:pointer }
+.trash-row.pick input { width:20px; height:20px; margin:0; flex:0 0 auto }
 .trash-row.pick > div { display:flex; flex-direction:column; gap:2px; min-width:0 }
+.trash-child { margin-left:20px }
 .trash-tag { display:inline-block; margin-left:6px; padding:1px 6px; border:1px solid var(--line-strong); border-radius:99px; font-size:10px; color:var(--link) }
 .trash-empty { color:var(--subtle); font-size:var(--fs-xs); padding:var(--space-2) 0 }
 
 /* menus + modal */
-.menu { position:fixed; z-index:50; background:var(--panel3); border:1px solid var(--line-strong); border-radius:var(--radius-md); padding:var(--space-1); min-width:210px; box-shadow:0 16px 40px #0009; animation:popIn var(--motion-base) ease-out both }
-.menu button { display:block; width:100%; text-align:left; border:0; background:transparent; color:var(--fg); padding:9px 10px; border-radius:var(--radius-sm); font-size:var(--fs-sm); min-height:36px }
+.menu { position:fixed; z-index:90; background:var(--panel3); border:1px solid var(--line-strong); border-radius:var(--radius-md); padding:var(--space-1); min-width:210px; max-width:calc(100vw - 24px); max-height:calc(100dvh - 24px); overflow-y:auto; overscroll-behavior:contain; box-shadow:0 16px 40px #0009; animation:popIn var(--motion-base) ease-out both }
+.menu button { display:block; width:100%; text-align:left; border:0; background:transparent; color:var(--fg); padding:9px 10px; border-radius:var(--radius-sm); font-size:var(--fs-sm); min-height:44px; white-space:normal }
 .menu button:hover { background:#33463a }
 .modal-wrap { position:fixed; inset:0; z-index:100; display:grid; place-items:center; background:#000b; overscroll-behavior:contain }
 .modal { background:var(--panel); border:1px solid var(--line-strong); border-radius:var(--radius-lg); padding:var(--space-5); width:min(440px,92vw); box-shadow:0 24px 60px #000b; animation:modalIn var(--motion-base) ease-out both }

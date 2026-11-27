@@ -193,7 +193,8 @@ class SafetyAndIntegrationTests(unittest.TestCase):
             with patch.object(CX, "extract_chunk", side_effect=ValueError("boom")), \
                  patch.object(DB, "ai_available", return_value=False):
                 with self.assertRaises(ValueError):
-                    DB.build_meta(item, "Write a guide", [], "AI agent", "A", deep=True)
+                    DB.build_meta(item, "Write a guide", [], "AI agent", "A", deep=True,
+                                  allow_ai=False)
             self.assertEqual(len(list((item / CX.CHUNK_DIR).glob("chunk-*.md"))), 1)
             self.assertFalse((item / "PROMPT.md").exists())
 
@@ -203,7 +204,8 @@ class SafetyAndIntegrationTests(unittest.TestCase):
             item.mkdir()
             (item / "transcript.md").write_text(long_transcript(), encoding="utf-8")
             with patch.object(DB, "ai_available", return_value=False):
-                doc, meta = DB.build_meta(item, "Write a guide", [], "AI agent", "A", deep=True)
+                doc, meta = DB.build_meta(item, "Write a guide", [], "AI agent", "A",
+                                          deep=True, allow_ai=False)
         self.assertEqual(meta["extraction_engine"], "chunked")
         self.assertEqual(meta["chunks"]["chunks_total"], meta["chunks"]["chunks_done"])
         self.assertTrue(DB.is_complete(doc))
@@ -216,7 +218,8 @@ class SafetyAndIntegrationTests(unittest.TestCase):
             item.mkdir()
             (item / "transcript.md").write_text("[00:01] Purpose: demo.\n", encoding="utf-8")
             with patch.object(DB, "ai_available", return_value=False):
-                _doc, meta = DB.build_meta(item, "Write a guide", [], "AI agent", "A")
+                _doc, meta = DB.build_meta(item, "Write a guide", [], "AI agent", "A",
+                                           allow_ai=False)
         self.assertEqual(meta["extraction_engine"], "flat")
         self.assertNotIn("chunks", meta)
         self.assertFalse((item / CX.CHUNK_DIR).exists())

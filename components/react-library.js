@@ -1,17 +1,13 @@
-// React 18 library surface (global UMD builds vendored at /static/vendor/react).
-// Mirrors components/library.js markup and renders from the shared store S.
+// React 18 library surface using the app-wide shared store.
 // There is no build step: htm gives JSX-like syntax bound straight to
 // React.createElement, and React escapes every text child, so untrusted
 // titles/urls can never become markup.
-// app.js falls back to the vanilla component when the vendored builds are absent.
-import { S, stageLabel, categoryOf, jobFor, statusKind, displayedStage } from './shared.js'
-import { itemMenu, playlistMenu, badgeMenu, tagMenu } from './dialogs.js'
+import { S, stageLabel, categoryOf, jobFor, statusKind, displayedStage,
+         subscribe, notify } from './shared.js'
 import { playlistCount } from './library-count.js'
 
-// Guarded on purpose: app.js imports this module unconditionally, so a missing
-// vendored build must degrade to the vanilla surface instead of breaking the
-// whole module graph.
-const { useState, useEffect, Fragment } = window.React || {}
+// React and htm are loaded locally before this module is imported.
+const { useState, useEffect, useRef, Fragment } = window.React || {}
 const html = (window.htm && window.React)
   ? window.htm.bind(window.React.createElement)
   : null
@@ -21,16 +17,10 @@ const CATS = [['playlists','Playlists'],['courses','Courses'],
 const PRIMARY_STAGES = [['all','All'],['active','Active'],['ready','Ready'],['failed','Failed']]
 const ACTIVE_STAGES = ['transcribing','documents','prompting']
 
-// Store subscription: app.js calls render() (i.e. bump) whenever S changes, and
-// every mounted component re-renders itself. S stays a plain object.
-const listeners = new Set()
-function bump() { listeners.forEach(fn => fn()) }
 function useStore() {
   const [, force] = useState(0)
   useEffect(() => {
-    const l = () => force(n => n + 1)
-    listeners.add(l)
-    return () => listeners.delete(l)
+    return subscribe(() => force(n => n + 1))
   }, [])
 }
 
@@ -42,6 +32,7 @@ function extrasFor(i) {
   if (i.workflow) out.push(`workflow ${i.workflow}`)
   if (i.track) out.push(i.track)
   if (i.engine) out.push(i.engine)
+  if (i.output_type) out.push(i.output_type)
   if (i.duplicate) out.push('duplicate')
   if (i.has_blueprint) out.push('blueprint')
   return out
@@ -74,7 +65,7 @@ function toggleGroup(key) {
   } else {
     isCollapsed(key) ? S.collapsed.delete(key) : S.collapsed.add(key)
   }
-  bump()
+  notify()
 }
 
 function RowItem({ item, actions }) {
@@ -94,7 +85,7 @@ function RowItem({ item, actions }) {
         </button>
         <div className="acts">
           <button className="menu-btn" type="button" aria-label="Video actions"
-                  onClick=${e => itemMenu(e.currentTarget, item, actions)}>
+                  onClick=${e => actions.openMenu(e, {kind:'item', item})}>
             <span aria-hidden="true">⋯</span>
           </button>
           ${job && html`
@@ -110,7 +101,7 @@ function RowItem({ item, actions }) {
         ${extras.length > 2 && html`
           <button className="tag more" type="button"
                   aria-label=${'Show ' + (extras.length - 2) + ' more labels'}
-                  onClick=${e => tagMenu(e.currentTarget, extras)}>
+                  onClick=${e => actions.openMenu(e, {kind:'tags', tags:extras})}>
             +${extras.length - 2}
           </button>`}
       </div>
@@ -120,6 +111,7 @@ function RowItem({ item, actions }) {
 
 function LibraryApp({ actions }) {
   useStore()
+  const rootRef = useRef(null)
 
   const shown = S.items.filter(i => {
     if (S.hiddenVideos.has(i.slug)) return false
@@ -147,24 +139,30 @@ function LibraryApp({ actions }) {
   const childrenOf = slug => groups.playlists.filter(r => r.parent === slug)
 
   useEffect(() => {
+    if (!S.moreOpen) return
     const onPointerDown = e => {
-      if (!S.moreOpen) return
-      const panel = document.getElementById('morePanel'), btn = document.getElementById('moreFilters')
-      if (!panel.contains(e.target) && !btn.contains(e.target)) { S.moreOpen = false; bump() }
+      const root = rootRef.current
+      const panel = root?.querySelector('#morePanel')
+      const button = root?.querySelector('#moreFilters')
+      if (panel && button && !panel.contains(e.target) && !button.contains(e.target)) {
+        S.moreOpen = false
+        notify()
+      }
     }
     document.addEventListener('pointerdown', onPointerDown)
     return () => document.removeEventListener('pointerdown', onPointerDown)
-  }, [])
+  }, [S.moreOpen])
 
-  const setStage = v => { S.filterStage = v; bump() }
-  const setType = v => { S.filterType = v; bump() }
+  const setStage = v => { S.filterStage = v; notify() }
+  const setType = v => { S.filterType = v; notify() }
 
   return html`
+    <div ref=${rootRef} className="library-content">
     <div className="panel-head">
       <h2>Library <span className="count-pill" id="libCount" role="status" aria-live="polite">${libCount}</span></h2>
       <div style=${{display:'flex', gap:'6px'}}>
         <button className="btn small" id="badgeHelp" type="button" aria-label="Explain badges"
-                onClick=${e => badgeMenu(e.currentTarget)}>Badges ?</button>
+                onClick=${e => actions.openMenu(e, {kind:'badge'})}>Badges ?</button>
         <button className="btn small" id="showHidden" type="button" onClick=${() => actions.showHidden()}>Show hidden</button>
       </div>
     </div>
@@ -176,14 +174,14 @@ function LibraryApp({ actions }) {
                   onClick=${() => setStage(f[0])}>${f[1]}</button>`)}
       </div>
       <button className="btn small" id="moreFilters" type="button" aria-expanded=${S.moreOpen}
-              aria-controls="morePanel" onClick=${() => { S.moreOpen = !S.moreOpen; bump() }}>More filters</button>
+              aria-controls="morePanel" onClick=${() => { S.moreOpen = !S.moreOpen; notify() }}>More filters</button>
     </div>
     <div className=${cx('more-panel', !S.moreOpen && 'hidden')} id="morePanel">
       <input id="search" type="search" placeholder="Filter title, state, engine…" aria-label="Filter library"
-             value=${S.query} onChange=${e => { S.query = e.target.value; bump() }} />
+             value=${S.query} onChange=${e => { S.query = e.target.value; notify() }} />
       <div className="more-row">
         <select id="catFilter" aria-label="Category filter" value=${S.category}
-                onChange=${e => { S.category = e.target.value; bump() }}>
+                onChange=${e => { S.category = e.target.value; notify() }}>
           <option value="all">All categories</option>
           <option value="playlists">Playlists</option>
           <option value="courses">Courses</option>
@@ -191,7 +189,7 @@ function LibraryApp({ actions }) {
           <option value="short">Shorts / Reels</option>
         </select>
         <select id="playlistFilter" aria-label="Playlist filter" value=${S.playlist}
-                onChange=${e => { S.playlist = e.target.value; bump() }}>
+                onChange=${e => { S.playlist = e.target.value; notify() }}>
           <option value="all">All playlists</option>
           ${playlists.map(p => html`<option key=${p} value=${p}>${p}</option>`)}
         </select>
@@ -251,9 +249,9 @@ function LibraryApp({ actions }) {
                         <span className="disclosure-title" title=${p.title || p.slug}>${p.title || p.slug}</span>
                         <span className="num">${childrenOf(p.slug).length}</span>
                       </button>
-                      <button className="btn small" type="button" data-menu=${p.slug}
+                      <button className="btn small menu-btn" type="button" data-menu=${p.slug}
                               aria-label="Playlist actions"
-                              onClick=${e => playlistMenu(e.currentTarget, e.currentTarget.dataset.menu, actions)}>
+                              onClick=${e => actions.openMenu(e, {kind:'playlist', playlist:p.slug})}>
                         <span aria-hidden="true">⋯</span>
                       </button>
                     </div>
@@ -290,14 +288,8 @@ function LibraryApp({ actions }) {
               <//>`}
           </div>
         </div>`)}
+    </div>
     </div>`
 }
 
-export function mountReactLibrary(root, actions) {
-  const container = document.createElement('div')
-  container.className = 'library-content'
-  root.appendChild(container)
-  window.ReactDOM.createRoot(container).render(html`<${LibraryApp} actions=${actions} />`)
-  // React owns this DOM now; the vanilla render() entry point becomes a no-op.
-  return { render: bump, unmount: () => window.ReactDOM.unmountComponentAtNode(container) }
-}
+export { LibraryApp }

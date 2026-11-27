@@ -9,42 +9,7 @@
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-<a class="skip-link" href="#main">Skip to content</a>
-<header>
-  <div class="brand">V2</div>
-  <h1>video2solution</h1>
-  <div class="spacer"></div>
-  <span class="pill" id="count" role="status" aria-live="polite">loading…</span>
-  <span class="pill hidden" id="runStatus" role="status" aria-live="polite"></span>
-  <span class="pill hidden" id="liveStatus" role="status" aria-live="polite"></span>
-  <button class="btn" id="openManual" type="button">Manual</button>
-  <button class="btn" id="openTrash" type="button">Trash</button>
-  <button class="btn" id="newRun" type="button">＋ New run</button>
-  <button class="btn danger hidden" id="stopRun" aria-label="Stop active run">■ Stop</button>
-</header>
-
-<main id="main" tabindex="-1">
-  <section class="panel library" id="library"></section>
-</main>
-
-<div class="drawer" id="intakeDrawer" role="dialog" aria-modal="true" aria-label="New run" aria-hidden="true">
-  <button class="drawer-close" id="closeIntake" type="button" aria-label="Close new run">✕</button>
-  <section class="panel intake" id="intake"></section>
-</div>
-<div class="drawer reader-drawer" id="readerDrawer" role="dialog" aria-modal="true" aria-label="Reader" aria-hidden="true">
-  <button class="drawer-close" id="closeReader" type="button" aria-label="Close reader">✕</button>
-  <section class="panel reader" id="reader"></section>
-</div>
-<div class="drawer manual-drawer" id="manualDrawer" role="dialog" aria-modal="true" aria-label="Manual" aria-hidden="true">
-  <button class="drawer-close" id="closeManual" type="button" aria-label="Close manual">✕</button>
-  <section class="panel manual" id="manual"></section>
-</div>
-<div class="drawer trash-drawer" id="trashDrawer" role="dialog" aria-modal="true" aria-label="Trash" aria-hidden="true">
-  <button class="drawer-close" id="closeTrash" type="button" aria-label="Close trash">✕</button>
-  <section class="panel trash" id="trash"></section>
-</div>
-
-<div id="overlay-root"></div>
+<div id="app"></div>
 <script src="/static/vendor/react/react.production.min.js"></script>
 <script src="/static/vendor/react/react-dom.production.min.js"></script>
 <script src="/static/vendor/react/htm.js"></script>

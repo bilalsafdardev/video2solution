@@ -86,28 +86,40 @@ def save_instruction(item, instruction):
     V.atomic_write_text(item / "instruction.txt", instruction)
 
 
-def simple_prompt(item, instruction, workflow, docs=(), target="AI agent", deep=False):
-    return DB.build(item, instruction, docs, target, workflow, deep=deep)
+def simple_prompt(item, instruction, workflow, docs=(), target="AI agent", deep=False,
+                  output_type="auto", allow_ai=True):
+    return DB.build(item, instruction, docs, target, workflow, deep=deep,
+                    output_type=output_type, allow_ai=allow_ai)
 
 
-def _pm_result(meta, default_engine="rule"):
+def _pm_result(meta, default_engine="rule", output_file=None):
+    output_type = meta.get("output_type") or meta.get("intent") or DB.PROMPT
+    output_file = output_file or meta.get("output_file") or DB.OUTPUT_FILES.get(
+        output_type, DB.OUTPUT_FILES[DB.PROMPT])
     return {"engine": meta.get("engine", default_engine),
-            "intent": meta.get("intent"), "prompt": "PROMPT.md",
+            "intent": output_type, "output_type": output_type,
+            "prompt": output_file, "output_file": output_file,
             "ai_error": meta.get("ai_error"),
             "extraction_engine": meta.get("extraction_engine"),
             "chunks": meta.get("chunks")}
 
 
-def run_prompt_master(item, instruction, docs, target, enabled, workflow="A", deep=False):
+def run_prompt_master(item, instruction, docs, target, enabled, workflow="A", deep=False,
+                      output_type="auto", allow_ai=True):
     if not enabled:
-        text, meta = DB.build_meta(item, instruction, docs, target, workflow, deep=deep)
-        if not DB.is_complete(text):
+        text, meta = DB.build_meta(item, instruction, docs, target, workflow, deep=deep,
+                                   output_type=output_type, allow_ai=allow_ai)
+        if not DB.is_complete(text, meta["intent"]):
             raise RuntimeError("deliverable failed the completion check — not marked ready")
-        V.atomic_write_text(item / "PROMPT.md", text)
-        return _pm_result(meta)
+        output_file = DB.OUTPUT_FILES[meta["intent"]]
+        V.atomic_write_text(item / output_file, text)
+        return _pm_result(meta, output_file=output_file)
+    resolved_type = DB.resolve_output_type(output_type, instruction)
+    output_file = DB.OUTPUT_FILES[resolved_type]
     cmd = [sys.executable, str(SCRIPTS / "prompt_master.py"),
            "--item", str(item), "--instruction", str(item / "instruction.txt"),
-           "--target", target, "--workflow", workflow, "--out", "PROMPT.md"]
+           "--target", target, "--workflow", workflow, "--output-type", resolved_type,
+           "--out", output_file]
     if deep:
         cmd.append("--deep")
     if docs:
@@ -123,12 +135,14 @@ def run_prompt_master(item, instruction, docs, target, enabled, workflow="A", de
             break
         except ValueError:
             continue
-    return _pm_result(meta, default_engine="prompt-master")
+    return _pm_result(meta, default_engine="prompt-master", output_file=output_file)
 
 
 def process_one(url, instruction, workflow, engine, docs, use_pm, target,
-                step, force, library, playlist_mode, deep=False):
+                step, force, library, playlist_mode, deep=False, output_type="auto",
+                playlist_parent=None):
     library = Path(library)
+    output_type = DB.resolve_output_type(output_type, instruction)
     duplicate = False
     if workflow == "A" and url:
         progress("Reading video details")
@@ -142,19 +156,24 @@ def process_one(url, instruction, workflow, engine, docs, use_pm, target,
                 item = existing
                 V.set_state(item, V.load_status(item).get("state", "understanding"),
                             stage="documents" if step == "all" else "transcribing",
-                            workflow="A", duplicate="video-url", error=None)
+                            workflow="A", duplicate="video-url", error=None,
+                            output_type=output_type,
+                            **({"playlist_parent": playlist_parent} if playlist_parent else {}))
                 result = {"ok": True, "slug": item.name, "duplicate": True,
                           "reason": "already transcribed — redo with force"}
             else:
                 progress("Checking captions and transcribing audio")
                 res = I.ingest_single(url, library, engine=engine, instructions=instruction,
-                                      force=force, attachments=(), meta=meta)
+                                      force=force, attachments=(), meta=meta,
+                                      playlist_parent=playlist_parent)
                 if not res.get("ok"):
                     return res
                 progress("Transcript ready")
                 item = library / res["slug"]
                 V.set_state(item, res["state"], stage="transcribing", workflow="A",
-                            duplicate=False, error=None)
+                            duplicate=False, error=None,
+                            output_type=output_type,
+                            **({"playlist_parent": playlist_parent} if playlist_parent else {}))
                 result = {"ok": True, "slug": item.name, "duplicate": False, "engine": res.get("engine")}
             if step == "transcribe":
                 record(item.name, workflow="A", stage="transcribing", url=url, removed=False)
@@ -164,6 +183,9 @@ def process_one(url, instruction, workflow, engine, docs, use_pm, target,
             if not existing:
                 return {"ok": False, "error": "no transcribed item found for this URL"}
             item = existing
+            V.set_state(item, V.load_status(item).get("state", "queued"),
+                        output_type=output_type,
+                        **({"playlist_parent": playlist_parent} if playlist_parent else {}))
             result = {"ok": True, "slug": item.name, "duplicate": False, "step": step}
     else:
         progress("Preparing uploaded files")
@@ -172,7 +194,9 @@ def process_one(url, instruction, workflow, engine, docs, use_pm, target,
         item.mkdir(parents=True, exist_ok=True)
         duplicate = (item / "instruction.txt").is_file() and not force
         V.set_state(item, "queued", stage="documents", workflow="B",
-                    url=None, instructions=instruction, removed=False)
+                    url=None, instructions=instruction, removed=False,
+                    output_type=output_type,
+                    **({"playlist_parent": playlist_parent} if playlist_parent else {}))
         result = {"ok": True, "slug": item.name, "duplicate": duplicate,
                   "reason": "same instruction already exists — redo with force" if duplicate else None}
         if step == "transcribe":
@@ -202,7 +226,9 @@ def process_one(url, instruction, workflow, engine, docs, use_pm, target,
                     converted.append(str(path))
         V.set_state(item, "understanding", stage="documents", workflow=workflow,
                     documents=entries, duplicate_docs=dup_docs,
-                    duplicate=duplicate or bool(dup_docs), error=None)
+                    duplicate=duplicate or bool(dup_docs), error=None,
+                    output_type=output_type,
+                    **({"playlist_parent": playlist_parent} if playlist_parent else {}))
         result.update({"documents": entries, "duplicate_docs": dup_docs})
         if step == "documents":
             record(item.name, workflow=workflow, stage="documents", url=url, removed=False)
@@ -221,14 +247,17 @@ def process_one(url, instruction, workflow, engine, docs, use_pm, target,
                         path = APP_ROOT / path
                     if path.is_file():
                         converted.append(str(path))
-        pm = run_prompt_master(item, instruction, converted, target, use_pm, workflow, deep)
-        state_fields = {"prompt": pm["prompt"], "error": None, "deep": bool(deep)}
+        pm = run_prompt_master(item, instruction, converted, target, use_pm, workflow, deep,
+                               output_type)
+        state_fields = {"prompt": pm["prompt"], "output_file": pm["output_file"],
+                        "output_type": pm["output_type"], "error": None, "deep": bool(deep)}
         if pm.get("chunks"):
             state_fields["chunks_done"] = pm["chunks"].get("chunks_done")
             state_fields["chunks_total"] = pm["chunks"].get("chunks_total")
             state_fields["extraction_engine"] = pm.get("extraction_engine")
         V.set_state(item, "blueprint-ready", stage="ready", workflow=workflow, **state_fields)
         result.update({"prompt": pm["prompt"], "prompt_engine": pm["engine"],
+                       "output_file": pm["output_file"], "output_type": pm["output_type"],
                        "prompt_ai_error": pm.get("ai_error"),
                        "extraction_engine": pm.get("extraction_engine"),
                        "chunks": pm.get("chunks"), "state": "ready"})
@@ -279,7 +308,9 @@ def run(args):
                         workflow=args.workflow, engine=args.engine, docs=args.docs,
                         use_pm=args.use_prompt_master, target=args.target, step=args.step,
                         force=args.force, library=parent, playlist_mode=args.playlist_mode,
-                        deep=getattr(args, "deep", False))
+                        deep=getattr(args, "deep", False),
+                        output_type=getattr(args, "output_type", "auto"),
+                        playlist_parent=parent.name)
 
         if args.playlist_mode == "sequential":
             results = [process_one(**payload(entry)) for entry in entries]
@@ -292,7 +323,8 @@ def run(args):
                 "results": results}
     return process_one(args.url, args.instruction, args.workflow, args.engine,
                        args.docs, args.use_prompt_master, args.target, args.step,
-                       args.force, library, args.playlist_mode, getattr(args, "deep", False))
+                       args.force, library, args.playlist_mode, getattr(args, "deep", False),
+                       getattr(args, "output_type", "auto"))
 
 
 def main():
@@ -304,6 +336,7 @@ def main():
     ap.add_argument("--docs", nargs="*", default=[])
     ap.add_argument("--use-prompt-master", action="store_true")
     ap.add_argument("--target", default="AI agent")
+    ap.add_argument("--output-type", choices=("auto", *DB.OUTPUT_TYPES), default="auto")
     ap.add_argument("--step", choices=["all", "transcribe", "documents", "prompt"], default="all")
     ap.add_argument("--playlist-mode", choices=["parallel", "sequential"], default="parallel")
     ap.add_argument("--is-playlist", action="store_true")

@@ -1,96 +1,83 @@
-// Job polling, live badge refresh, and stop handling.
-import { $, S, api, post, say } from './shared.js'
+// Job polling and live status shared by the React tree.
+import { S, api, post, say, notify } from './shared.js'
 
-let refreshCallback = () => {}
 let finishCallback = () => {}
-let streamStatus = ''
-let refreshError = ''
+let pollingTimer = null
 
-export function onRefresh(fn) { refreshCallback = fn }
 export function onFinish(fn) { finishCallback = fn }
 
-function renderLiveStatus() {
-  const el = $('liveStatus')
-  if (!el) return
-  const text = refreshError ? `Refresh failed: ${refreshError}` : streamStatus
-  el.classList.toggle('hidden', !text)
-  el.classList.toggle('live-error', Boolean(refreshError))
-  el.classList.toggle('live-warning', Boolean(streamStatus) && !refreshError)
-  el.textContent = text
-  el.title = text
-}
-
 export function setLiveStreamStatus(text='') {
-  streamStatus = text
-  renderLiveStatus()
+  S.liveStatus = text
+  S.refreshError = ''
+  notify()
 }
 
 export function setJobStatus(text='', state='active') {
-  const el = $('runStatus')
-  if (!el) return
-  el.className = 'pill run-status'
-  if (!text) {
-    el.classList.add('hidden')
-    el.textContent = ''
-    el.title = ''
-    return
-  }
-  el.classList.add(`job-${state}`)
-  el.classList.remove('hidden')
-  el.textContent = text
-  el.title = text
+  S.runStatus = text ? {text, state} : null
+  notify()
 }
 
 export async function jobsRefresh() {
   try {
-    const [r, lib] = await Promise.all([api('/api/jobs'), api('/api/library')])
-    if (r.ok === false) throw new Error(r.error || 'Job refresh failed')
-    if (lib.ok === false) throw new Error(lib.error || 'Library refresh failed')
-    S.jobs = (r.jobs || []).filter(j => j.state === 'running' || j.state === 'stopping')
-    // Rows are only live if the underlying item data is refreshed, not just the badges.
-    S.items = lib.items || []
-    refreshError = ''
-    renderLiveStatus()
-    const btn = $('stopRun')
-    btn.classList.toggle('hidden', !S.jobs.length && !S.jobId)
-    btn.textContent = '■ Stop' + (S.jobs.length || (S.jobId ? 1 : 0))
+    const [jobs, library] = await Promise.all([api('/api/jobs'), api('/api/library')])
+    if (jobs.ok === false) throw new Error(jobs.error || 'Job refresh failed')
+    if (library.ok === false) throw new Error(library.error || 'Library refresh failed')
+    S.jobs = (jobs.jobs || []).filter(job =>
+      job.state === 'running' || job.state === 'stopping')
+    S.items = library.items || []
+    S.refreshError = ''
     const active = S.jobs[0]
     if (active) {
       const progress = [...(active.log || [])].reverse()
         .find(line => line.startsWith('[progress] '))
-      setJobStatus(progress ? progress.slice(11) : (active.state === 'stopping' ? 'Stopping…' : 'Running…'),
-        active.state === 'stopping' ? 'stopping' : 'active')
+      S.runStatus = {
+        text: progress ? progress.slice(11)
+          : active.state === 'stopping' ? 'Stopping…' : 'Running…',
+        state: active.state === 'stopping' ? 'stopping' : 'active',
+      }
     } else if (!S.jobId) {
-      setJobStatus()
+      S.runStatus = null
     }
-    refreshCallback()
-    if (S.jobId && !S.jobs.some(j => j.id === S.jobId)) {
-      const v = await api('/api/job?id=' + encodeURIComponent(S.jobId))
-      if (v.id && v.id !== S.finishedJob) {
-        S.finishedJob = v.id; S.jobId = null
-        finishCallback(v)
+    notify()
+    if (S.jobId && !S.jobs.some(job => job.id === S.jobId)) {
+      const finished = await api('/api/job?id=' + encodeURIComponent(S.jobId))
+      if (finished.id && finished.id !== S.finishedJob) {
+        S.finishedJob = finished.id
+        S.jobId = null
+        notify()
+        await finishCallback(finished)
       }
     }
-  } catch(e) {
-    refreshError = e instanceof Error ? e.message : String(e)
-    renderLiveStatus()
+  } catch (error) {
+    S.refreshError = error instanceof Error ? error.message : String(error)
+    notify()
   }
 }
 
-export function startPolling() { setInterval(jobsRefresh, 1200) }
-
-export async function stopRun(id) {
-  const target = id || S.jobId || (S.jobs[0] && S.jobs[0].id)
-  if (!target) { say('No active run to stop.', 'err'); return }
-  say('Stopping…')
-  const r = await post('/api/job/stop', {id:target})
-  if (!r.ok) say('Stop failed: ' + r.error, 'err')
-  jobsRefresh()
+export function startPolling() {
+  if (!pollingTimer) pollingTimer = setInterval(jobsRefresh, 1200)
+  return () => {
+    if (pollingTimer) clearInterval(pollingTimer)
+    pollingTimer = null
+  }
 }
 
-export function markStarted(r) {
-  if (!r.ok) { say('Failed: ' + (r.reason || r.error || 'unknown error'), 'err'); return false }
-  S.jobId = r.job; S.finishedJob = null
+export async function stopRun(id) {
+  const target = id || S.jobId || S.jobs[0]?.id
+  if (!target) { say('No active run to stop.', 'err'); return }
+  say('Stopping…')
+  const result = await post('/api/job/stop', {id: target})
+  if (!result.ok) say('Stop failed: ' + result.error, 'err')
+  await jobsRefresh()
+}
+
+export function markStarted(result) {
+  if (!result.ok) {
+    say('Failed: ' + (result.reason || result.error || 'unknown error'), 'err')
+    return false
+  }
+  S.jobId = result.job
+  S.finishedJob = null
   setJobStatus('Starting…')
   say('Running… use Stop to cancel at any stage.')
   jobsRefresh()

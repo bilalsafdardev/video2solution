@@ -21,8 +21,9 @@ def read(path, limit=None):
     return text[:limit] if limit is not None else text
 
 
-def build(item, instruction, docs, target, workflow):
-    return DB.build(item, instruction, docs, target, workflow)
+def build(item, instruction, docs, target, workflow, output_type="auto", allow_ai=True):
+    return DB.build(item, instruction, docs, target, workflow, output_type=output_type,
+                    allow_ai=allow_ai)
 
 
 def main():
@@ -33,18 +34,21 @@ def main():
     ap.add_argument("--target", default="AI agent")
     ap.add_argument("--workflow", choices=["A", "B"], default="A")
     ap.add_argument("--deep", action="store_true")
-    ap.add_argument("--out", default="PROMPT.md")
+    ap.add_argument("--output-type", choices=("auto", *DB.OUTPUT_TYPES), default="auto")
+    ap.add_argument("--out")
     a = ap.parse_args()
     item = Path(a.item)
     instr = read(a.instruction) if Path(a.instruction).is_file() else a.instruction
-    text, meta = DB.build_meta(item, instr, a.docs, a.target, a.workflow, deep=a.deep)
-    out = Path(a.out)
+    text, meta = DB.build_meta(item, instr, a.docs, a.target, a.workflow, deep=a.deep,
+                               output_type=a.output_type)
+    out = Path(a.out or DB.OUTPUT_FILES[meta["intent"]])
     if not out.is_absolute():
         out = item / out
-    if not DB.is_complete(text):
+    if not DB.is_complete(text, meta["intent"]):
         raise SystemExit("deliverable failed the completion check — not written")
     V.atomic_write_text(out, text)
-    print(json.dumps({"ok": True, "prompt": str(out), "chars": len(text),
+    print(json.dumps({"ok": True, "prompt": str(out), "output_file": out.name,
+                      "output_type": meta["intent"], "chars": len(text),
                       "engine": meta["engine"], "intent": meta["intent"],
                       "ai_error": meta.get("ai_error"),
                       "extraction_engine": meta.get("extraction_engine"),

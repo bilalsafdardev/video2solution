@@ -35,6 +35,8 @@ PORT = int(os.environ.get("V2S_PORT", "8765"))
 MAX_FILES = 20
 MAX_BYTES = 50 * 1024 * 1024
 MAX_REQUEST_BYTES = MAX_BYTES + 1024 * 1024
+OUTPUT_FILES = ("GUIDE.md", "DIRECTIVE.md", "NOTE.md", "PROMPT.md")
+OUTPUT_TYPES = ("auto", "guide", "directive", "note", "prompt")
 JOBS = {}
 JLOCK = threading.Lock()
 LAST_SWEEP = None
@@ -146,7 +148,7 @@ def item_files(item):
         if d.is_dir():
             out += [{"name": p.name, "bytes": p.stat().st_size,
                      "path": f"{folder}/{p.name}"} for p in sorted(d.iterdir()) if p.is_file()]
-    for name in ("PROMPT.md", "transcript.md", "BLUEPRINT.md"):
+    for name in (*OUTPUT_FILES, "transcript.md", "BLUEPRINT.md"):
         p = item / name
         if p.is_file():
             out.append({"name": name, "bytes": p.stat().st_size, "path": name})
@@ -243,6 +245,7 @@ def build_command(fields, attachments, script, force):
         cmd += ["--instruction", str(fields.get("instruction") or fields.get("instructions") or "")]
         for key, flag in (("url", "--url"), ("workflow", "--workflow"), ("engine", "--engine"),
                           ("target", "--target"), ("step", "--step"),
+                          ("output_type", "--output-type"),
                           ("playlist_mode", "--playlist-mode")):
             if fields.get(key):
                 cmd += [flag, str(fields[key])]
@@ -349,7 +352,8 @@ def retry_fields(slug):
     return {"url": intake.get("url") or st.get("url") or "", "instruction": instruction,
             "instructions": instruction, "workflow": st.get("workflow", "A"),
             "engine": intake.get("engine_requested") or st.get("engine") or "auto",
-            "deep": bool(st.get("deep")), "step": step}
+            "deep": bool(st.get("deep")), "step": step,
+            "output_type": st.get("output_type", "auto")}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -501,17 +505,23 @@ class Handler(BaseHTTPRequestHandler):
                                         "state": st.get("state"), "stage": st.get("stage"),
                                         "workflow": st.get("workflow"), "url": st.get("url"),
                                         "prompt": st.get("prompt"), "error": st.get("error"),
+                                        "output_type": st.get("output_type", "prompt"),
+                                        "output_file": st.get("output_file", "PROMPT.md"),
                                         "duplicate": st.get("duplicate"), "retryable": st.get("retryable", False)})
-        if u.path in ("/api/blueprint", "/api/transcript", "/api/prompt"):
-            name = {"blueprint": "BLUEPRINT.md", "transcript": "transcript.md",
-                    "prompt": "PROMPT.md"}[u.path.rsplit("/", 1)[-1]]
+        if u.path in ("/api/blueprint", "/api/transcript", "/api/prompt", "/api/output"):
+            if u.path == "/api/output":
+                output_file = V.load_status(item).get("output_file", "PROMPT.md") if item else ""
+                name = output_file if output_file in OUTPUT_FILES else ""
+            else:
+                name = {"blueprint": "BLUEPRINT.md", "transcript": "transcript.md",
+                        "prompt": "PROMPT.md"}[u.path.rsplit("/", 1)[-1]]
             path = item / name if item else None
-            if not path or not path.is_file():
+            if not path or not name or not path.is_file():
                 return self.send_json(404, {"ok": False, "error": "not found"})
             return self.send_json(200, {"ok": True, "text": path.read_text(encoding="utf-8")[:500000]})
         if u.path == "/api/file":
             rel = q.get("path", [""])[0]
-            allowed = rel in ("PROMPT.md", "transcript.md", "BLUEPRINT.md") or (
+            allowed = rel in (*OUTPUT_FILES, "transcript.md", "BLUEPRINT.md") or (
                 "/" in rel and rel.split("/")[0] in ("inputs", "attachments"))
             path = item_file_path(item, rel) if item and allowed else None
             if not path:
@@ -539,6 +549,11 @@ class Handler(BaseHTTPRequestHandler):
             upload_error = validate_upload_files(files)
             if upload_error:
                 return self.send_json(400, {"ok": False, "error": upload_error})
+            if u.path == "/api/run":
+                output_type = str(fields.get("output_type") or "auto").strip().lower()
+                if output_type not in OUTPUT_TYPES:
+                    return self.send_json(400, {"ok": False, "error": "unsupported output type"})
+                fields["output_type"] = output_type
             script = "pipeline.py" if u.path == "/api/run" else "ingest.py"
             res = start_job(fields, files, script=script)
             if res.get("ok") and files:

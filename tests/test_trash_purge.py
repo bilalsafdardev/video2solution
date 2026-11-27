@@ -271,6 +271,27 @@ class ManualSelectionTests(IsolatedTrashCase):
         self.assertEqual(self.audit_rows()[-1]["action"], "purge")
         self.assertEqual(self.audit_rows()[-1]["reason"], "selected")
 
+    def test_selected_item_directory_deletes_its_contents(self):
+        item = self.root / "trash" / "20260101-000000-item"
+        (item / "nested").mkdir(parents=True)
+        (item / "nested" / "note.md").write_text("recoverable")
+        rows = T.purge_paths([str(item)])
+        self.assertEqual(len(rows), 1)
+        self.assertNotIn("error", rows[0])
+        self.assertEqual(rows[0]["bytes"], len("recoverable"))
+        self.assertFalse(item.exists())
+
+    def test_selected_item_with_symlink_is_refused_without_deleting_target(self):
+        item = self.root / "trash" / "item"
+        item.mkdir()
+        target = self.root / "library" / "precious.md"
+        target.write_text("keep")
+        (item / "link.md").symlink_to(target)
+        rows = T.purge_paths([str(item)])
+        self.assertIn("contains symlink", rows[0]["error"])
+        self.assertTrue(item.is_dir())
+        self.assertTrue(target.is_file())
+
 
 class ManualSelectionRouteTests(TrashRouteTests):
     def test_get_trash_reports_files(self):
@@ -292,6 +313,16 @@ class ManualSelectionRouteTests(TrashRouteTests):
         self.assertEqual(data["count"], 1)
         self.assertFalse(small.exists())
         self.assertTrue(big.exists(), "a non-selected big file must survive")
+
+    def test_purge_selected_item_directory(self):
+        item = self.root / "trash" / "20260101-000000-item"
+        (item / "folder").mkdir(parents=True)
+        (item / "folder" / "small.md").write_text("x")
+        code, data = self._req("/api/trash/purge",
+                               {"confirm": True, "dry_run": False, "paths": [str(item)]})
+        self.assertEqual(code, 200)
+        self.assertEqual(data["count"], 1)
+        self.assertFalse(item.exists())
 
     def test_purge_paths_still_requires_confirm(self):
         small = self.root / "trash" / "note.md"

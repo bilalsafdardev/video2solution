@@ -5,6 +5,15 @@ This is the durable change record for the single project at
 Earlier entries (2026-11-21) were recovered from the session build record; the
 2026-11-22 entries were made directly in this workspace.
 
+## 2026-11-27 — English synthesis and output quality
+
+- Made English mandatory: native-language transcript translation failures stop
+  ingestion instead of writing non-English text; removed the opt-out setting.
+- Deliverables cite source lines, strip video timestamps, and synthesize source
+  knowledge in original wording. One bounded rewrite rejects copied phrasing or
+  invalid format; AI failures no longer become successful extractive outputs.
+- Fixed the React Stop button to render the active-job count as a number.
+
 ## 2026-11-21 — build day (recovered record)
 
 - Created scaffold `~/Projects/test/video2solution/` with `scripts/`, `dashboard/`,

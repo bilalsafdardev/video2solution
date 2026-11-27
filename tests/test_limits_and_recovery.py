@@ -49,7 +49,10 @@ class TruncationTests(unittest.TestCase):
             calls.append(max_tokens)
             if len(calls) == 1:
                 raise ai_client.AIError("truncated", retryable=False, truncated=True)
-            return "# Doc\n\n## Purpose\n- grounded\n"
+            return (
+                "# Doc\n\n## Purpose\n- grounded\n\n## Prerequisites\n- source evidence\n\n"
+                "## Steps\n### Step 1: Verify\n- grounded\n\n## Verification\n- confirm result\n"
+            )
 
         with tempfile.TemporaryDirectory() as tmp:
             item = self._item(tmp)
@@ -59,7 +62,7 @@ class TruncationTests(unittest.TestCase):
         self.assertEqual(meta["engine"], "ai")
         self.assertEqual(calls, [2048, 4096])
 
-    def test_truncated_output_falls_back_after_retry(self):
+    def test_truncated_output_fails_instead_of_saving_an_extractive_draft(self):
         def fake(prompt, system=None, model=None, max_tokens=2048):
             raise ai_client.AIError("truncated", retryable=False, truncated=True)
 
@@ -67,10 +70,8 @@ class TruncationTests(unittest.TestCase):
             item = self._item(tmp)
             with patch.object(DB, "ai_available", return_value=True), \
                  patch.object(DB.ai_client, "complete", side_effect=fake):
-                doc, meta = DB.build_meta(item, "Write a guide", [], "AI agent", "A")
-        self.assertEqual(meta["engine"], "rule")
-        self.assertIn("truncated", meta["ai_error"])
-        self.assertTrue(DB.is_complete(doc))
+                with self.assertRaisesRegex(RuntimeError, "truncated"):
+                    DB.build_meta(item, "Write a guide", [], "AI agent", "A")
 
 
 class AtomicWriteTests(unittest.TestCase):

@@ -212,6 +212,7 @@ def _thumbnail(item: Path, st: dict):
 def _row(item: Path, st: dict, parent) -> dict:
     pl = read_json(item / "playlist.json", {})
     children = pl.get("children", []) if isinstance(pl, dict) else []
+    parent = parent or st.get("playlist_parent") or None
     state = st.get("state", "queued")
     stage = st.get("stage")
     if not stage:
@@ -232,6 +233,8 @@ def _row(item: Path, st: dict, parent) -> dict:
         "workflow": st.get("workflow", "A"),
         "track": st.get("track"),
         "engine": st.get("engine"),
+        "output_type": st.get("output_type"),
+        "output_file": st.get("output_file"),
         "transcript_lang": st.get("transcript_lang"),
         "duration": st.get("duration"),
         "updated": st.get("updated"),

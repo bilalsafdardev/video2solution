@@ -210,6 +210,12 @@ groups as vanilla; filters, search, disclosure and outside-click behave;
 `overflowX` 0 at 1366/1100/600/420/320; blocking `*vendor/react*` falls back to
 the vanilla UI with no console errors; `docs/` still never served.
 
+### WS8 — English synthesis and output quality
+English is mandatory for transcripts and final deliverables. Translation failures
+stop ingestion; final outputs require a configured AI provider and must pass
+format, source-line citation, timestamp-removal, and verbatim-copy checks.
+Deliverable retries are bounded to one rewrite.
+
 ---
 
 ## 6. Environment variables
@@ -228,7 +234,6 @@ the vanilla UI with no console errors; `docs/` still never served.
 | `V2S_TRASH_PURGE_MIN_BYTES` | `52428800` | 50 MiB size threshold |
 | `V2S_TRASH_PURGE_INTERVAL_MIN` | `15` | sweep interval |
 | `V2S_TRASH_PURGE_DRY_RUN` | `false` | log-only mode |
-| `V2S_ENGLISH_TRANSCRIPT` | `true` | translate a non-English transcript to English |
 
 ---
 

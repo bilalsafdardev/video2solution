@@ -602,7 +602,7 @@ children. The UI stacks its three panels at viewport widths of 1100px or below a
 keeps a minimum usable app width of 320px below 420px. The rule-based prompt
 extraction remains evidence-first; it is not a semantic language-model summarizer.
 
-### 11.14 Manual, trash purge, live updates and the Vue surface
+### 11.14 Manual, trash purge and live updates
 
 The user manual lives at `docs/USER-MANUAL.md` and is served read-only at
 `GET /api/manual`; the header **Manual** button opens it in a drawer. `docs/` is
@@ -618,47 +618,33 @@ Every action is appended to `data/trash_purge.jsonl`; the header **Trash** drawe
 offers a dry run and a confirm-gated **Purge now**. Small `.md`/`.json` files are
 never eligible.
 
-The library updates live. `GET /api/events` (Server-Sent Events) pushes `job`,
-`library` and `trash` events; `components/live.js` listens and calls
-`jobsRefresh()`, which refreshes `/api/jobs` **and** `/api/library`. That second
-fetch is the load-bearing part: badge-only polling was why the UI needed a whole
-page refresh. If the stream is unavailable or drops, a 1.2 s poll takes over.
-
-The Library surface is rendered by **Vue 3.4.38**, vendored at
-`vendor/vue/vue.global.prod.js` (MIT, global build with the template compiler).
-There is no Node, npm or build step, and nothing is fetched at runtime. When
-`window.Vue` is absent, `app.js` mounts the original vanilla
-`components/library.js` instead, so removing `vendor/` degrades rather than
-breaks. `.env.example` is the committed environment template.
+`GET /api/events` (Server-Sent Events) pushes `job`, `library` and `trash`
+events. `components/live.js` refreshes `/api/jobs` and `/api/library`, then
+notifies the shared store; React renders the changes without a document reload.
+A 1.2 s polling fallback keeps the interface current when the event stream is
+unavailable. `.env.example` is the committed environment template.
 
 ### 11.15 English outputs, manual trash selection and the WS6 UI cleanup
 
 Transcripts and deliverables are English regardless of the input language.
-`ingest.py` gained `english_enabled()` (`V2S_ENGLISH_TRANSCRIPT`, default true),
-`_ai_translate()` and `translate_lines()`, plus `auto_ladder()`. A non-English
-video never reaches the original-language audio engine: for `engine == "auto"`
-the ladder becomes `captions → groq-translate → local`, and a non-English caption
-track is translated as text rather than re-downloaded. `translate_lines()`
-numbers lines `[[n]]` before the call and matches them back afterwards, so a
-model that reflows a paragraph cannot shift a timestamp; it raises if a line is
-lost, if the output is empty, or past `TRANS_MAX_CHARS` (60,000).
-`write_transcript()` records `translated_from` in the front matter and
-`status.json` records `transcript_translated_from`; a failure leaves the source
-language in place and records the error instead of mislabelling the item.
-`--no-english` and `V2S_ENGLISH_TRANSCRIPT=false` restore the original ladder.
-`document_builder._system()` always instructs the model to write the deliverable
-in English.
+Non-English captions are translated as text; audio uses Groq's English
+translations endpoint. Translation failure or the 60,000-character cap stops
+ingestion without writing source-language transcript text. Translation lines
+remain `[[n]]`-anchored so model reflow cannot shift transcript timestamps.
 
-Two honest limits: `classify()` and `_hermes_vault_setup()` are English-regex
-based, so a non-English *instruction* may fall back to the default intent; and
-translation adds one AI call per 8,000-char chunk, so a video above the
-60,000-char cap stays in the source language.
+Final deliverables require Groq or OpenRouter. The builder synthesizes source
+knowledge in fresh English prose, cites source line numbers, removes video
+timestamps, and makes one bounded rewrite for copied wording or invalid
+structure. If quality still fails, the run fails rather than marking an
+extractive draft ready. `classify()` and `_hermes_vault_setup()` remain
+English-regex based, so a non-English *instruction* may still classify as the
+default intent.
 
-The **Trash** drawer's **All files** list is a separate, confirming path: it lists
-every regular file in `trash/` with an eligibility flag, and **Delete selected**
-calls `trash.purge_paths()`, which refuses symlinks, directories and anything
-resolving outside `trash/`. It still requires `confirm: true`, and an empty
-selection falls back to the 24 h rule. The automatic sweep is unchanged.
+The **Trash** drawer presents one selectable tree of trashed items and nested
+files. **Delete selected** can target an individual file or a whole item
+directory, including small `.md` / `.json` files. `trash.purge_paths()` refuses
+symlinks, directories containing symlinks and anything resolving outside
+`trash/`; the API requires `confirm: true`. Automatic purge remains separate.
 
 UI cleanup: the header `local · on demand` badge and the "— parsed locally with
 MarkItDown." helper text are gone; the **Use prompt-master** checkbox is gone
@@ -668,30 +654,20 @@ remain); **Hermes-flavored prompt** is now **Hermes-ready output**; library
 categories read **Videos** and **Shorts / Reels**; and `.drawer .panel-head` now
 reserves 44 px so the ✕ never covers a drawer heading.
 
-### 11.16 React 18 replaces Vue (WS7)
+### 11.16 Full React surface
 
-The Library surface moved from Vue 3 to **React 18.3.1** on 2026-11-23. The
-builds are vendored under `vendor/react/` — `react.production.min.js`,
-`react-dom.production.min.js` (both MIT, UMD) and `htm.js` 3.1.1 (MIT) — and
-`static_asset_path` allows `vendor/react/*.js`. `htm` is bound to
-`React.createElement`, so the JSX-like syntax needs **no build step**: the files
-are served as-is, exactly like the Vue build before them. `components/shared.js`
-now keeps the store `S` as a plain object; `components/react-library.js`
-subscribes its mounted components to a `bump()` notification, which `app.js`
-calls from the same `library.render()` entry point the vanilla surface uses.
-`window.React` and `window.ReactDOM` gate the mount; if either is missing,
-`app.js` mounts the original vanilla `components/library.js`. The module-level
-`window.React` destructuring is guarded, so a blocked vendor build degrades to
-vanilla instead of breaking the whole `app.js` module graph.
+The app mounts its header, library, intake form, reader, manual, trash, menus
+and confirmations under one React root. React 18 and htm are vendored under
+`vendor/react/`; there is no Node/npm build step or runtime CDN dependency.
+`components/shared.js` owns the observable state, and job events/API actions
+notify subscribers so affected surfaces update without a document reload. The
+duplicate vanilla `components/library.js` renderer and fallback path are
+removed. Menus are constrained to the viewport, and trash selections can target
+either a whole item directory or an individual file.
 
-Two behaviours differ from the Vue version and were fixed during the port:
-React's `style` prop takes an object, not a string (a string throws React error
-#62 and renders nothing), and React escapes text children by default so untrusted
-titles stay text. Verified in a real browser: 4 rows / 5 groups render, stage
-filter, search, category select, disclosure toggle and the outside-click close of
-the More-filters panel all work, `overflowX` is 0 at 1366/1100/600/420/320, and
-blocking `*vendor/react*` leaves the vanilla UI rendering 4 rows with only
-resource-load events and no console errors.
+Each run selects a Guide, Directive, Note, or Prompt output contract. Artifacts
+use `GUIDE.md`, `DIRECTIVE.md`, `NOTE.md`, or `PROMPT.md` accordingly, and the
+Reader labels the selected deliverable.
 
 ## 12. Plain-language system guide for an external auditor
 
@@ -708,12 +684,13 @@ hosted website, background service, or Hermes plugin. The browser page sends wor
 to the local Python server, and the server starts local Python scripts to do that
 work.
 
-The app collects a video link, the owner's instruction, and optional files. It can
-save a transcript and source files, then create a `PROMPT.md` file for a Hermes
-Agent. The app does **not** itself run that prompt in Hermes, choose a model, or
-create an Obsidian/Hermes Vault. A person must open or copy the generated prompt
-into an agent separately. What happens after that depends on the Hermes setup,
-model, tools, and permissions used outside this app.
+The app collects a video link, the owner's instruction, a selected output type,
+and optional files. It can save a transcript and source files, then create a
+Guide, Directive, Note, or Prompt Markdown artifact. The app does **not** itself
+run a prompt in an agent, choose a model, or create an Obsidian/Hermes Vault. A
+person must open or copy the generated artifact into another tool separately.
+What happens after that depends on the external setup, model, tools, and
+permissions.
 
 ### 12.2 Main parts, in plain words
 
@@ -724,7 +701,7 @@ model, tools, and permissions used outside this app.
 | Workflow controller | Chooses the video or file-only path and joins the work stages. | `scripts/pipeline.py` |
 | Video intake | Reads video details and captions; can use audio transcription fallbacks. | `scripts/ingest.py` |
 | File converter | Keeps uploaded originals, records their details, and asks local MarkItDown to make readable text when supported. | `scripts/documents.py` |
-| Prompt builders | Make `PROMPT.md` from the instruction and available source text. | `scripts/extract_intent.py`, `scripts/prompt_master.py` |
+| Deliverable builder | Makes the selected Markdown output from the instruction and available source text. | `scripts/document_builder.py`, `scripts/prompt_master.py` |
 | Shared storage helpers | Read/write item status, find videos, and group playlist parents with children. | `scripts/vslib.py` |
 | Project data | Holds videos, transcripts, prompts, documents, records, and recoverable removals. | `library/`, `data/`, `trash/` |
 
@@ -898,19 +875,18 @@ Suggested starting checks from the project directory:
 ```bash
 python3 -m unittest discover -s tests -v
 node tests/library-count.test.mjs
+node tests/test_frontend_states.mjs
+node tests/menu-position.test.mjs
 python3 -m py_compile server.py scripts/*.py tests/*.py
-node --input-type=module --check < app.js
-node --input-type=module --check < components/library.js
+for f in app.js components/*.js; do node --check "$f" || exit 1; done
 diff -q style.scss style.css
 ```
 
-For the prompt, test both workflows and both prompt-builder choices. Use a known
-source with a human-made checklist of important facts, then compare the generated
-prompt against every part of that checklist. Include deliberately irrelevant
-sections, repeated claims, key steps, numbers, warnings, and malicious-looking
-quoted text. A pass requires relevant facts to survive, irrelevant material to be
-left out, citations to point to the right source locations, and source files to
-remain unchanged.
+For deliverables, test both workflows and all four selected output types. Verify
+Guide steps/prerequisites/checks, Directive MUST/SHOULD policy, Note source
+references, and Prompt System/User sections. Include relevant facts, irrelevant
+and repeated claims, numbers, warnings, and malicious-looking quoted text. A pass
+requires evidence-grounded output, correct citations, and unchanged source files.
 
 For the UI, check the exact narrow view the owner reported, not just a browser
 window that happens to be 320px wide. Measure the page, parent panels, and library

@@ -54,8 +54,10 @@ class StaticAssetTests(unittest.TestCase):
 
     def test_existing_static_assets_still_served(self):
         for path in ("/static/app.js", "/static/style.css",
-                     "/static/components/library.js", "/static/components/react-library.js"):
+                     "/static/components/react-app.js", "/static/components/react-library.js",
+                     "/static/components/intake.js", "/static/components/trash.js"):
             self.assertEqual(self.get(path)[0], 200, path)
+        self.assertEqual(self.get("/static/components/library.js")[0], 404)
 
     def test_static_still_rejects_everything_else(self):
         for path in ("/static/server.py", "/static/.env", "/static/../server.py",
@@ -70,7 +72,17 @@ class StaticAssetTests(unittest.TestCase):
         self.assertIn("/static/vendor/react/htm.js", html)
         self.assertIn("/static/app.js", html)
         self.assertIn('<meta name="theme-color" content="#101814">', html)
-        self.assertIn('<main id="main" tabindex="-1">', html)
+        self.assertIn('<div id="app"></div>', html)
+
+    def test_entire_frontend_is_mounted_under_one_react_root(self):
+        source = (ROOT / "components/react-app.js").read_text(encoding="utf-8")
+        entry = (ROOT / "app.js").read_text(encoding="utf-8")
+        self.assertIn("ReactDOM.createRoot(container)", source)
+        self.assertIn("mountReactApp(actions)", entry)
+        self.assertNotIn("mountLibrary", entry)
+        for component in ("LibraryApp", "Drawer", "Intake", "Reader", "Manual",
+                          "Trash", "ActionMenu", "ConfirmationDialog"):
+            self.assertIn("<${" + component, source)
 
     def test_theme_uses_dark_native_controls_and_surfaces(self):
         css = (ROOT / "style.css").read_text(encoding="utf-8")
@@ -81,7 +93,7 @@ class StaticAssetTests(unittest.TestCase):
     def test_react_library_scroll_container_fills_panel(self):
         source = (ROOT / "components/react-library.js").read_text(encoding="utf-8")
         css = (ROOT / "style.css").read_text(encoding="utf-8")
-        self.assertIn("container.className = 'library-content'", source)
+        self.assertIn('className="library-content"', source)
         self.assertIn(
             ".library-content { display:flex; flex:1; flex-direction:column; min-height:0 }",
             css,

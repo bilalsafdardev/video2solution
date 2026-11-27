@@ -1,5 +1,7 @@
-// Reader component: clear tabs, collapsible metadata, scannable transcript.
-import { $, esc, S } from './shared.js'
+// React reader for generated deliverables, transcripts, and attached files.
+import {S, esc} from './shared.js'
+
+const html = window.htm.bind(window.React.createElement)
 
 function formatDoc(text, tab) {
   let body = esc(text || '')
@@ -17,48 +19,36 @@ function formatDoc(text, tab) {
   return `<div class="doc-body">${body || 'No content yet.'}</div>`
 }
 
-export function mountReader(root, actions) {
-  // Static template only; no user data interpolated here.
-  root.innerHTML = `
-    <div class="panel-head reader-head">
-      <h2 id="readerTitle">Reader</h2>
-      <span class="eyebrow" id="readerKind">Select an item</span>
+export function Reader({actions}) {
+  const data = S.reader || {}
+  const activeTab = S.activeTab
+  const tabs = S.currentDoc
+    ? [['output', 'Document']]
+    : [['output', data.outputType ? data.outputType[0].toUpperCase() + data.outputType.slice(1) : 'Deliverable'],
+       ['transcript', 'Transcript'], ['files', 'Files']]
+  return html`
+    <div className="panel-head reader-head">
+      <h2 title=${data.title || 'Reader'}>${data.title || 'Reader'}</h2>
+      <span className="eyebrow">${data.kind || 'Select an item'}</span>
     </div>
-    <div class="tabs" role="tablist" aria-label="Reader views">
-      <button class="tab on" type="button" role="tab" data-tab="prompt" aria-selected="true">Prompt</button>
-      <button class="tab" type="button" role="tab" data-tab="transcript" aria-selected="false">Transcript</button>
-      <button class="tab" type="button" role="tab" data-tab="files" aria-selected="false">Files</button>
+    <div className="tabs" role="tablist" aria-label="Reader views">
+      ${tabs.map(([tab, label]) => html`
+        <button key=${tab} className=${activeTab === tab ? 'tab on' : 'tab'}
+                type="button" role="tab" data-tab=${tab}
+                aria-selected=${activeTab === tab}
+                onClick=${() => actions.show(tab)}>${label}</button>`)}
     </div>
-    <div id="doc" class="doc-pane" role="tabpanel" tabindex="0">Select an item from the library to read its prompt or transcript.</div>
-    <div id="files" class="scroll hidden" role="tabpanel" tabindex="0"></div>`
-
-  root.querySelectorAll('.tab').forEach(t => t.onclick = () => {
-    root.querySelectorAll('.tab').forEach(x => {
-      x.classList.remove('on'); x.setAttribute('aria-selected', 'false')
-    })
-    t.classList.add('on'); t.setAttribute('aria-selected', 'true')
-    S.activeTab = t.dataset.tab
-    actions.show(S.activeTab)
-  })
-
-  return {
-    setTitle: (title, kind) => {
-      $('readerTitle').textContent = String(title || 'Reader').slice(0,120)
-      $('readerKind').textContent = kind || 'Item'
-    },
-    setDoc: (text, tab=S.activeTab) => {
-      $('files').classList.add('hidden')
-      $('doc').classList.remove('hidden')
-      // User text is HTML-escaped first; only our own markup/timestamp spans are added.
-      $('doc').innerHTML = formatDoc(text, tab)
-    },
-    setFiles: files => {
-      $('doc').classList.add('hidden')
-      $('files').classList.remove('hidden')
-      // Static markup; file names are escaped.
-      $('files').innerHTML = files.length ? files.map(f =>
-        `<div class="frow"><a href="/api/file?slug=${encodeURIComponent(S.current)}&path=${encodeURIComponent(f.path)}" target="_blank">${esc(f.name)}</a><span class="tag">${(f.bytes/1024).toFixed(0)} KB</span></div>`).join('')
-        : '<div class="empty-state">No files attached for this item.</div>'
-    },
-  }
+    ${activeTab === 'files' ? html`
+      <div className="scroll" role="tabpanel" tabIndex="0">
+        ${data.files?.length ? data.files.map(file => html`
+          <div key=${file.path} className="frow">
+            <a href=${'/api/file?slug=' + encodeURIComponent(S.current) +
+                     '&path=' + encodeURIComponent(file.path)}
+               target="_blank" rel="noopener noreferrer">${file.name}</a>
+            <span className="tag">${(file.bytes / 1024).toFixed(0)} KB</span>
+          </div>`)
+          : html`<div className="empty-state">No files attached for this item.</div>`}
+      </div>` : html`
+      <div className="doc-pane" role="tabpanel" tabIndex="0"
+           dangerouslySetInnerHTML=${{__html: formatDoc(data.text || '', activeTab)}} />`}`
 }

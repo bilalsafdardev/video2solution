@@ -26,7 +26,7 @@ import vslib as V
 
 CHUNK_DIR = "extractions"
 CHUNK_THRESHOLD = 20_000          # chars; below this the flat path is used
-BRIEF_BULLETS_PER_CHUNK = 3       # uniform temporal coverage for the model brief
+BRIEF_BULLETS_PER_CHUNK = 5       # uniform coverage with enough detail for synthesis
 BRIEF_TOTAL_CHARS = 12_000
 VAULT_SECTION = "Source-grounded vault facts"
 
@@ -179,7 +179,8 @@ def _chunk_bullets(text, limit):
 def brief_from_chunks(chunk_texts, chunks):
     """Budget-fair sample: every chunk gets an equal share, then leftovers flow on."""
     header = ["### Coverage",
-              *[f"- chunk-{c['index']:02d} [{c['start']}-{c['end']}] {c['source']}" for c in chunks]]
+              *[f"- chunk-{c['index']:02d}: {c['source']} ({c['chars']} chars)"
+                for c in chunks]]
     budget = max(500, BRIEF_TOTAL_CHARS - len("\n".join(header)))
     quota = max(200, budget // max(1, len(chunk_texts)))
     per_chunk, used = [], 0

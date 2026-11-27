@@ -9,9 +9,9 @@ Ladder (Blueprint.md §3.5):
 
 English by default: a non-English transcript is translated to English. Captions are
 translated as text (cheap, no audio re-download); audio falls back to Groq's
-translations endpoint. Set V2S_ENGLISH_TRANSCRIPT=false (or pass --no-english) to
-keep the source language instead. A translation failure never mislabels the item:
-the original language is kept and the error is recorded in status.json.
+translations endpoint. English is mandatory: if translation and fallback engines
+cannot produce an English transcript, ingestion fails without saving source-language
+text.
 
 Stdlib only. Key: $GROQ_API_KEY from the app's own .env (loaded by vslib).
 Usage: ingest.py URL [--library P] [--engine auto|captions|groq|groq-translate|local]
@@ -64,6 +64,11 @@ class IngestError(Exception):
         super().__init__(reason)
         self.reason = reason
         self.retryable = retryable
+
+
+def normalize_lang(value):
+    code = str(value or "").strip().lower().split("-")[0]
+    return LANG_MAP.get(code, code)
 
 
 def run(cmd, timeout=120):
@@ -186,7 +191,7 @@ def captions_path(url, meta, tmp):
         if automatic_en:
             candidates.append((",".join(automatic_en), True, "en", "captions-auto-en"))
 
-    lang = (meta.get("language") or meta.get("default_audio_language") or "").split("-")[0]
+    lang = normalize_lang(meta.get("language") or meta.get("default_audio_language"))
     if lang and lang != "en":
         if candidates is None:
             candidates = [
@@ -223,12 +228,6 @@ def captions_path(url, meta, tmp):
 
 
 # ---------------------------------------------------------------- english
-
-def english_enabled():
-    """Deliverables and transcripts are English unless explicitly opted out."""
-    return str(os.environ.get("V2S_ENGLISH_TRANSCRIPT", "true")).strip().lower() in \
-        ("1", "true", "on", "yes")
-
 
 _TRANSLATION_SYSTEM = (
     "You translate text into natural, fluent English. Keep every [[n]] marker "
@@ -310,15 +309,15 @@ def translate_lines(lines, src_lang, engine_prefix="captions"):
     return out, "en", engine_prefix + "-translated"
 
 
-def auto_ladder(meta, want_english=True):
-    """Pick the `auto` engine ladder, honouring the English-output policy.
+def auto_ladder(meta):
+    """Pick an engine ladder that always produces an English transcript.
 
     A non-English video never reaches the original-language audio engine:
     groq-translate returns English directly, and native captions are translated
     as text, which is far cheaper than re-downloading audio.
     """
-    src = (meta.get("language") or meta.get("default_audio_language") or "en").split("-")[0]
-    if want_english and src != "en":
+    src = normalize_lang(meta.get("language") or meta.get("default_audio_language") or "en")
+    if src != "en":
         return ["captions", "groq-translate", "local"]
     return ["captions", "groq", "local"]
 
@@ -434,14 +433,14 @@ def groq_path(url, tmp, translate=False):
         raise IngestError(f"Groq transcript failed quality gate: {why}", retryable=True)
     if translate:
         lang = "en"
-    lang = LANG_MAP.get((lang or "").lower(), (lang or "unknown").lower())
+    lang = normalize_lang(lang) or "unknown"
     return lines, lang, ("groq-translate" if translate else "groq")
 
 
 # ---------------------------------------------------------------- voxtype (offline)
 
 def voxtype_path(url, meta, tmp):
-    lang = (meta.get("language") or meta.get("default_audio_language") or "en").split("-")[0]
+    lang = normalize_lang(meta.get("language") or meta.get("default_audio_language") or "en")
     if lang and lang != "en":
         raise IngestError(f"offline-english-only: video language '{lang}' needs Groq or captions")
     audio = download_audio(url, tmp)
@@ -463,6 +462,10 @@ def voxtype_path(url, meta, tmp):
 # ---------------------------------------------------------------- item writing
 
 def write_transcript(item, lines, meta, engine, lang, url, translated_from=None):
+    if normalize_lang(lang) != "en":
+        raise IngestError(f"refusing to write a non-English transcript (language={lang or 'unknown'})")
+    if not lines:
+        raise IngestError("refusing to write an empty transcript")
     fm = {"video_id": meta.get("id"), "title": meta.get("title"), "language": lang,
           "engine": engine, "source_url": url, "ingested_at": V.now_iso()}
     if translated_from:
@@ -511,7 +514,8 @@ def prune_stale_tmp(max_age_hours=6):
             pass
 
 
-def ingest_single(url, library, engine="auto", instructions="", force=False, attachments=(), meta=None):
+def ingest_single(url, library, engine="auto", instructions="", force=False, attachments=(), meta=None,
+                  playlist_parent=None):
     library = Path(library)
     meta = meta or yt_meta(url)
     vid = meta.get("id")
@@ -529,7 +533,8 @@ def ingest_single(url, library, engine="auto", instructions="", force=False, att
     V.atomic_json_write(item / "intake.json", intake)
     V.atomic_json_write(item / "meta.json", V.trim_meta(meta))
     V.set_state(item, "ingesting", video_id=vid, title=meta.get("title"),
-                duration=meta.get("duration"), url=url, thumbnail=meta.get("thumbnail"))
+                duration=meta.get("duration"), url=url, thumbnail=meta.get("thumbnail"),
+                **({"playlist_parent": playlist_parent} if playlist_parent else {}))
     # attachments: raw copy + local Markdown conversion (Hermes can read the .md)
     if attachments:
         inputs = item / "inputs"
@@ -554,12 +559,10 @@ def ingest_single(url, library, engine="auto", instructions="", force=False, att
         lines = lang = kind = None
         translated_from = None
         trans_error = None
-        fallback = None          # source-language transcript if English fails
         errors = []
         ladder = []
-        want_english = english_enabled()
         if engine == "auto":
-            ladder = auto_ladder(meta, want_english)
+            ladder = auto_ladder(meta)
         elif engine == "captions":
             ladder = ["captions"]
         elif engine == "groq":
@@ -575,7 +578,8 @@ def ingest_single(url, library, engine="auto", instructions="", force=False, att
                     if lines is None:
                         errors.append("captions: none passed quality gate")
                         continue
-                    if want_english and lang != "en":
+                    lang = normalize_lang(lang)
+                    if lang != "en":
                         src = lang
                         try:
                             lines, lang, kind = translate_lines(lines, src, kind or "captions")
@@ -583,11 +587,12 @@ def ingest_single(url, library, engine="auto", instructions="", force=False, att
                         except IngestError as e:
                             trans_error = e.reason
                             errors.append(f"translate: {e.reason}")
-                            fallback = (list(lines), src, kind or "captions")
+                            lines, lang, kind = None, None, None
                             continue
                 elif step in ("groq", "groq-translate"):
                     lines, lang, kind = groq_path(url, tmp, translate=(step == "groq-translate"))
-                    if want_english and step == "groq" and lang != "en":
+                    lang = normalize_lang(lang)
+                    if step == "groq" and lang != "en":
                         src = lang
                         try:
                             lines, lang, kind = translate_lines(lines, src, (kind or "groq") + "-text")
@@ -595,7 +600,7 @@ def ingest_single(url, library, engine="auto", instructions="", force=False, att
                         except IngestError as e:
                             trans_error = e.reason
                             errors.append(f"translate: {e.reason}")
-                            fallback = (list(lines), src, kind or "groq")
+                            lines, lang, kind = None, None, None
                             continue
                 elif step == "local":
                     lines, lang, kind = voxtype_path(url, meta, tmp)
@@ -605,15 +610,16 @@ def ingest_single(url, library, engine="auto", instructions="", force=False, att
                 if not e.retryable and step in ("groq", "groq-translate") and "auth" in e.reason:
                     break                      # bad key: local fallback still possible
                 continue
-        if lines is None and fallback:
-            # English was impossible. Keep the source language rather than lose
-            # the only transcript this item has.
-            lines, lang, kind = fallback
-            translated_from = None
         if lines is None:
-            V.set_state(item, "failed", error="; ".join(errors), retryable=True)
+            reason = "; ".join(errors) or "no English transcript was produced"
+            V.set_state(item, "failed", error=reason, retryable=True)
             return {"ok": False, "slug": item.name, "path": str(item), "state": "failed",
-                    "reason": "; ".join(errors)}
+                    "reason": reason}
+        if normalize_lang(lang) != "en":
+            reason = f"no English transcript was produced (language={lang or 'unknown'})"
+            V.set_state(item, "failed", error=reason, retryable=True)
+            return {"ok": False, "slug": item.name, "path": str(item), "state": "failed",
+                    "reason": reason}
         write_transcript(item, lines, meta, kind, lang, url, translated_from=translated_from)
         chars = sum(len(t) for _, t in lines)
         V.set_state(item, "understanding", engine=kind, transcript_lang=lang,
@@ -668,15 +674,8 @@ def ingest_playlist(url, library, engine="auto", instructions="", enum_only=Fals
             results.append({"slug": ch["slug"], "skipped": True})
             continue
         try:
-            r = ingest_single(ch["url"], library, engine=engine, instructions=instructions, force=force)
-            # child lives under parent: move if ingest created it at top level
-            top = library / r["slug"]
-            target = parent / ch["slug"]
-            if top.exists() and top != target:
-                if target.exists():
-                    shutil.rmtree(target)
-                shutil.move(str(top), str(target))
-                r["path"] = str(target)
+            r = ingest_single(ch["url"], parent, engine=engine, instructions=instructions,
+                              force=force, playlist_parent=parent.name)
             results.append(r)
         except IngestError as e:
             V.set_state(parent / ch["slug"], "failed", error=e.reason)
@@ -696,11 +695,7 @@ def main():
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--enum-only", action="store_true")
     ap.add_argument("--attach", nargs="*", default=[])
-    ap.add_argument("--no-english", dest="no_english", action="store_true",
-                    help="keep the source language instead of translating to English")
     args = ap.parse_args()
-    if args.no_english:
-        os.environ["V2S_ENGLISH_TRANSCRIPT"] = "false"
     library = Path(args.library).expanduser()
     library.mkdir(parents=True, exist_ok=True)
     try:

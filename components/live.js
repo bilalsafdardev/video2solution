@@ -8,18 +8,22 @@ import { startPolling, jobsRefresh, setLiveStreamStatus, setJobStatus } from './
 export function startLive({onTrash} = {}) {
   let source = null
   let polling = false
+  let stopPolling = () => {}
   const fallback = () => {
     if (polling) return
     polling = true
-    startPolling()
+    stopPolling = startPolling()
   }
 
-  if (typeof EventSource === 'undefined') return {stop() {}, fallback}
+  if (typeof EventSource === 'undefined') {
+    fallback()
+    return {stop: stopPolling, fallback}
+  }
   try {
     source = new EventSource('/api/events')
   } catch (e) {
     fallback()
-    return {stop() {}, fallback}
+    return {stop: stopPolling, fallback}
   }
 
   source.onopen = () => { setLiveStreamStatus(); jobsRefresh() }
@@ -36,5 +40,5 @@ export function startLive({onTrash} = {}) {
     fallback()
   }
 
-  return {stop: () => { if (source) source.close() }, fallback}
+  return {stop: () => { if (source) source.close(); stopPolling() }, fallback}
 }

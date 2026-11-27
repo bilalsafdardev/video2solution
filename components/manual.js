@@ -1,92 +1,113 @@
-// Manual drawer: loads docs/USER-MANUAL.md through the whitelisted /api/manual
-// route and renders it. Escape-first: only our own tags are added afterwards.
-import { $, esc, api } from './shared.js'
+// Manual drawer loads the whitelisted docs/USER-MANUAL.md API into React.
+import {api, esc} from './shared.js'
 
-function inline(s) {
-  return s
+const {useEffect, useState} = window.React
+const html = window.htm.bind(window.React.createElement)
+
+function inline(text) {
+  return text
     .replace(/`([^`]+)`/g, '<code>$1</code>')
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
     .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g,
              '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
 }
 
-function renderMarkdown(text) {
+export function renderMarkdown(text) {
   const out = []
   let list = null
-  const closeList = () => { if (list) { out.push(`</${list}>`); list = null } }
-  let para = []
-  const flushPara = () => {
-    if (para.length) { out.push(`<p>${para.map(inline).join(' ')}</p>`); para = [] }
-  }
+  let paragraph = []
   let table = []
+  const closeList = () => {
+    if (list) { out.push(`</${list}>`); list = null }
+  }
+  const flushParagraph = () => {
+    if (paragraph.length) {
+      out.push(`<p>${paragraph.map(inline).join(' ')}</p>`)
+      paragraph = []
+    }
+  }
   const flushTable = () => {
     if (!table.length) return
     const head = table[0]
     const body = table.slice(2)
     out.push('<table class="md-table"><thead><tr>' +
-             head.map(c => `<th>${inline(c.trim())}</th>`).join('') + '</tr></thead>')
+      head.map(cell => `<th>${inline(cell.trim())}</th>`).join('') + '</tr></thead>')
     if (body.length) {
-      out.push('<tbody>' + body.map(r =>
-        '<tr>' + r.map(c => `<td>${inline(c.trim())}</td>`).join('') + '</tr>').join('') + '</tbody>')
+      out.push('<tbody>' + body.map(row =>
+        '<tr>' + row.map(cell => `<td>${inline(cell.trim())}</td>`).join('') + '</tr>'
+      ).join('') + '</tbody>')
     }
     out.push('</table>')
     table = []
   }
+
   for (const line of esc(text || '').split('\n')) {
     if (/^\s*\|.*\|\s*$/.test(line)) {
-      closeList(); flushPara()
+      closeList()
+      flushParagraph()
       const cells = line.trim().replace(/^\||\|$/g, '').split('|')
-      if (cells.every(c => /^:?-{2,}:?$/.test(c.trim()))) continue
-      table.push(cells)
+      if (!cells.every(cell => /^:?-{2,}:?$/.test(cell.trim()))) table.push(cells)
       continue
     }
     flushTable()
-    const h = line.match(/^(#{1,4})\s+(.*)$/)
-    if (h) { closeList(); flushPara(); out.push(`<h${h[1].length}>${inline(h[2])}</h${h[1].length}>`); continue }
-    const li = line.match(/^\s*[-*]\s+(.*)$/)
-    if (li) {
-      flushPara()
-      if (list !== 'ul') { closeList(); out.push('<ul>'); list = 'ul' }
-      out.push(`<li>${inline(li[1])}</li>`)
+    const heading = line.match(/^(#{1,4})\s+(.*)$/)
+    if (heading) {
+      closeList()
+      flushParagraph()
+      out.push(`<h${heading[1].length}>${inline(heading[2])}</h${heading[1].length}>`)
       continue
     }
-    const num = line.match(/^\s*\d+\.\s+(.*)$/)
-    if (num) {
-      flushPara()
-      if (list !== 'ol') { closeList(); out.push('<ol>'); list = 'ol' }
-      out.push(`<li>${inline(num[1])}</li>`)
+    const bullet = line.match(/^\s*[-*]\s+(.*)$/)
+    const numbered = line.match(/^\s*\d+\.\s+(.*)$/)
+    if (bullet || numbered) {
+      flushParagraph()
+      const tag = bullet ? 'ul' : 'ol'
+      if (list !== tag) { closeList(); out.push(`<${tag}>`); list = tag }
+      out.push(`<li>${inline((bullet || numbered)[1])}</li>`)
       continue
     }
-    if (!line.trim()) { closeList(); flushPara(); continue }
-    closeList(); para.push(line.trim())
+    if (!line.trim()) {
+      closeList()
+      flushParagraph()
+      continue
+    }
+    closeList()
+    paragraph.push(line.trim())
   }
-  flushTable(); closeList(); flushPara()
+  flushTable()
+  closeList()
+  flushParagraph()
   return out.join('\n')
 }
 
-export function mountManual(root) {
-  // Static template only; the manual body is rendered from escaped doc text.
-  root.innerHTML = `
-    <div class="panel-head">
-      <h2>User manual</h2>
-      <span class="eyebrow">docs/USER-MANUAL.md</span>
-    </div>
-    <div id="manualBody" class="doc-pane manual-body" tabindex="0">Loading…</div>`
+export function Manual({open}) {
+  const [text, setText] = useState('')
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(false)
 
-  return {
-    async open() {
-      const body = $('manualBody')
-      body.textContent = 'Loading…'
-      try {
-        const r = await api('/api/manual')
-        // Safe: renderMarkdown() escapes the entire document first, then adds only
-        // our own tags. The doc text is never treated as markup.
-        body.innerHTML = r.ok
-          ? renderMarkdown(r.text)
-          : `<div class="empty-state">${esc(r.error || 'Manual unavailable.')}</div>`
-      } catch (e) {
-        body.textContent = 'Could not load the manual: ' + e.message
-      }
-    },
-  }
+  useEffect(() => {
+    if (!open) return
+    let active = true
+    setLoading(true)
+    setError('')
+    api('/api/manual').then(result => {
+      if (!active) return
+      if (!result.ok) throw new Error(result.error || 'Manual unavailable.')
+      setText(result.text || '')
+    }).catch(err => {
+      if (active) setError(err.message)
+    }).finally(() => {
+      if (active) setLoading(false)
+    })
+    return () => { active = false }
+  }, [open])
+
+  return html`
+    <div className="panel-head">
+      <h2>User manual</h2><span className="eyebrow">docs/USER-MANUAL.md</span>
+    </div>
+    ${error ? html`<div className="empty-state">${error}</div>`
+      : loading ? html`<div className="doc-pane manual-body" tabIndex="0">Loading…</div>`
+      : html`<div className="doc-pane manual-body" tabIndex="0"
+                  dangerouslySetInnerHTML=${{__html: renderMarkdown(text)}} />`}`
 }
