@@ -5,11 +5,18 @@
 Make the local-first video transcription app faster to use, more reliable during
 long jobs, and easier to understand. The work should retain the lightweight
 standalone stack while giving the interface a more distinctive visual identity.
+The primary user is a self-directed enthusiast who wants source material turned
+into practical steps and Markdown outputs (guide, directive, note, or prompt).
 
 ## Current constraints and evidence
 
 - The app uses a Python server and scripts with a lightweight frontend; it has
   no frontend build step or runtime CDN. Keep it local-first and dependency-light.
+- Current documented ingestion is YouTube video/playlist URLs plus uploaded
+  files; output is Markdown shaped by the user's instruction. The user's wider
+  goal includes social posts, carousels, and images from Instagram, X, LinkedIn,
+  and other platforms, but that broader ingestion is explicitly deferred from
+  this iteration.
 - Existing visual guidance establishes a dark interface with a green accent.
   The selected direction is a broader visual refresh, not a framework rewrite.
 - Groq model support and quotas vary by endpoint, model, and account. The docs
@@ -46,6 +53,8 @@ standalone stack while giving the interface a more distinctive visual identity.
 
 - Replacing the standalone architecture with FastAPI, a frontend framework,
   microservices, a database, or a hosted service.
+- Adding social-platform connectors, post/carousel extraction, or new OCR/image
+  ingestion pathways in this iteration.
 - Adding runtime dependencies unless measurement demonstrates that one is
   necessary and its benefit outweighs its maintenance cost.
 - Assuming a Groq plan, universal rate limit, or guaranteed provider latency.
@@ -94,7 +103,9 @@ gold warnings**, preserving the same semantic status and accessibility rules.
   polling fallback, report refresh failures, and make errors actionable.
 - **Interface:** apply the refreshed tokens to the app shell and key task
   surfaces; clarify running, completed, empty, and failed states; improve drawer
-  focus entry/restoration and responsive behavior.
+  focus entry/restoration and responsive behavior. Keep the current supported
+  inputs clear in the UI and do not imply that deferred social-post or image
+  ingestion is already available.
 
 ## Skill choices
 
