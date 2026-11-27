@@ -29,6 +29,18 @@ class StaticAssetTests(unittest.TestCase):
         finally:
             conn.close()
 
+    def test_shell_and_assets_are_not_cached(self):
+        for path in ("/", "/static/style.css", "/static/components/shared.js"):
+            conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+            try:
+                conn.request("GET", path)
+                response = conn.getresponse()
+                self.assertEqual(response.status, 200, path)
+                self.assertEqual(response.getheader("Cache-Control"), "no-store", path)
+                response.read()
+            finally:
+                conn.close()
+
     def test_vendored_react_builds_are_served(self):
         for path, marker in (
             ("/static/vendor/react/react.production.min.js", b"React"),
@@ -57,6 +69,23 @@ class StaticAssetTests(unittest.TestCase):
         self.assertIn("/static/vendor/react/react-dom.production.min.js", html)
         self.assertIn("/static/vendor/react/htm.js", html)
         self.assertIn("/static/app.js", html)
+        self.assertIn('<meta name="theme-color" content="#101814">', html)
+        self.assertIn('<main id="main" tabindex="-1">', html)
+
+    def test_theme_uses_dark_native_controls_and_surfaces(self):
+        css = (ROOT / "style.css").read_text(encoding="utf-8")
+        self.assertIn("color-scheme: dark", css)
+        self.assertIn("--color-background:#101814", css)
+        self.assertIn("--color-card:#18231d", css)
+
+    def test_react_library_scroll_container_fills_panel(self):
+        source = (ROOT / "components/react-library.js").read_text(encoding="utf-8")
+        css = (ROOT / "style.css").read_text(encoding="utf-8")
+        self.assertIn("container.className = 'library-content'", source)
+        self.assertIn(
+            ".library-content { display:flex; flex:1; flex-direction:column; min-height:0 }",
+            css,
+        )
 
 
 if __name__ == "__main__":

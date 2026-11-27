@@ -155,7 +155,15 @@ export function confirmPurge(count, what) {
       document.removeEventListener('keydown', onKey)
       wrap.remove(); previous?.focus?.(); resolve(value)
     }
-    const onKey = ev => { if (ev.key === 'Escape') close(false) }
+    const onKey = ev => {
+      if (ev.key === 'Escape') close(false)
+      if (ev.key === 'Tab') {
+        const items = [cancel, purge]
+        const idx = items.indexOf(document.activeElement)
+        if (ev.shiftKey && idx <= 0) { ev.preventDefault(); purge.focus() }
+        else if (!ev.shiftKey && idx === items.length - 1) { ev.preventDefault(); cancel.focus() }
+      }
+    }
     document.addEventListener('keydown', onKey)
     cancel.onclick = () => close(false)
     purge.onclick = () => close(true)

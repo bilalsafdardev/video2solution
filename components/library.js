@@ -1,6 +1,6 @@
 import { playlistCount } from './library-count.js'
 // Library component: collapsible categories, nested playlist/course dropdowns, badges.
-import { $, esc, S, stageLabel, categoryOf, jobFor, statusBadge, statusKind, metaTag } from './shared.js'
+import { $, esc, S, stageLabel, categoryOf, jobFor, statusBadge, statusKind, displayedStage, metaTag } from './shared.js'
 import { itemMenu, playlistMenu, badgeMenu, tagMenu } from './dialogs.js'
 
 const CATS = [['playlists','Playlists'],['courses','Courses'],
@@ -83,7 +83,8 @@ export function mountLibrary(root, actions) {
   function stageMatches(item, filter) {
     const st = item.stage || 'queued'
     if (filter === 'all') return true
-    if (filter === 'active') return ACTIVE_STAGES.includes(st)
+    if (filter === 'active') return ACTIVE_STAGES.includes(st) && Boolean(jobFor(item.slug))
+    if (filter === 'interrupted') return displayedStage(item) === 'interrupted'
     if (filter === 'ready') return st === 'ready'
     if (filter === 'failed') return st === 'failed' || st === 'cancelled'
     return st === filter
@@ -99,7 +100,8 @@ export function mountLibrary(root, actions) {
     // Overflow: exact stages not covered by the primary four.
     const extra = Object.keys(S.badges.stages || {})
       .filter(v => !ACTIVE_STAGES.includes(v) && !['ready','failed','cancelled'].includes(v))
-    $('moreStages').innerHTML = extra.map(v =>
+    if (S.items.some(i => displayedStage(i) === 'interrupted')) extra.push('interrupted')
+    $('moreStages').innerHTML = [...new Set(extra)].map(v =>
       `<button type="button" class="badge ${S.filterStage===v?'on':''}" data-stage="${esc(v)}" aria-pressed="${S.filterStage===v}">${esc(stageLabel(v))}</button>`).join('')
     $('moreStages').querySelectorAll('button').forEach(b => b.onclick = () => {
       S.filterStage = b.dataset.stage; render()
@@ -110,12 +112,12 @@ export function mountLibrary(root, actions) {
 
   function rowHTML(i) {
     const j = jobFor(i.slug)
-    const stage = i.stage || 'queued'
+    const stage = displayedStage(i)
     const extras = extrasFor(i)
     const shownTags = extras.slice(0,2).map(metaTag).join('')
     const more = extras.length > 2 ? `<button class="tag more" data-act="more" aria-label="Show ${extras.length-2} more labels">+${extras.length-2}</button>` : ''
     const thumb = i.thumbnail
-      ? `<img class="thumb" src="${esc(i.thumbnail)}" alt="" loading="lazy" referrerpolicy="no-referrer">`
+      ? `<img class="thumb" src="${esc(i.thumbnail)}" alt="" width="64" height="40" loading="lazy" referrerpolicy="no-referrer">`
       : `<span class="thumb-accent state-${statusKind(stage)}" aria-hidden="true"></span>`
     // Static markup; all dynamic values are escaped.
     return `<article class="row ${S.current===i.slug?'on':''} ${j?'active':''}" data-slug="${esc(i.slug)}" aria-busy="${j?'true':'false'}">

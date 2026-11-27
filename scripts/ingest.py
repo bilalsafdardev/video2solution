@@ -4,7 +4,7 @@
 Ladder (Blueprint.md §3.5):
   1. English captions (manual > auto)      — free
   2. native-language captions (decent)     — free, then translated to English
-  3. Groq whisper-large-v3                 — original lang, or English (translations endpoint)
+  3. Groq whisper-large-v3-turbo            — original language; whisper-large-v3 for translations
   4. voxtype offline                       — English ONLY; non-English offline = flagged failure
 
 English by default: a non-English transcript is translated to English. Captions are
@@ -20,6 +20,7 @@ Prints one JSON result on stdout.
 """
 import argparse
 import json
+import math
 import os
 import re
 import shutil
@@ -38,21 +39,24 @@ import vslib as V
 import ai_client
 
 GROQ_BASE = "https://api.groq.com/openai/v1/audio"
-GROQ_MODEL = "whisper-large-v3"          # translations endpoint requires v3 (turbo cannot translate)
+GROQ_TRANSCRIPTION_MODEL = os.environ.get(
+    "V2S_GROQ_TRANSCRIPTION_MODEL", "whisper-large-v3-turbo")
+GROQ_TRANSLATION_MODEL = os.environ.get(
+    "V2S_GROQ_TRANSLATION_MODEL", "whisper-large-v3")
 LANG_MAP = {"english": "en", "urdu": "ur", "hindi": "hi", "arabic": "ar", "spanish": "es",
             "french": "fr", "german": "de", "portuguese": "pt", "russian": "ru", "chinese": "zh",
             "japanese": "ja", "korean": "ko", "turkish": "tr", "italian": "it", "dutch": "nl",
             "polish": "pl", "indonesian": "id", "vietnamese": "vi", "thai": "th", "persian": "fa",
             "bengali": "bn", "tamil": "ta", "telugu": "te", "marathi": "mr", "punjabi": "pa"}
 MAX_CHUNK_BYTES = 24 * 1024 * 1024       # stay under the 25MB free-tier cap
-MIN_GROQ_GAP = 3.5                       # min seconds between audio calls (shared by parallel items)
+MIN_GROQ_GAP = max(0.0, float(os.environ.get("V2S_GROQ_MIN_GAP", "3.5")))
 _GROQ_LOCK = threading.Lock()
 _LAST_GROQ = [0.0]
 ATTACH_MAX_FILES = 20
 ATTACH_MAX_BYTES = 50 * 1024 * 1024
-TRANS_CHUNK = 8000                          # chars per translation call (stays under TPM)
+TRANS_CHUNK = 8000                          # upper character cap; token budget may split earlier
 TRANS_MAX_CHARS = 60000                     # past this, keep the source language + say so
-TRANS_GAP = 1.0                             # seconds between translation calls (RPM)
+TRANS_GAP = max(0.0, float(os.environ.get("V2S_TRANSLATION_GAP", "1.0")))
 
 
 class IngestError(Exception):
@@ -69,6 +73,10 @@ def run(cmd, timeout=120):
 
 def log(msg):
     print(f"[ingest] {msg}", file=sys.stderr)
+
+
+def progress(msg):
+    print(f"[progress] {msg}", file=sys.stderr, flush=True)
 
 
 # ---------------------------------------------------------------- meta / playlist
@@ -95,11 +103,12 @@ def is_playlist_url(url):
 
 def fetch_vtt(url, tmp, langs, auto):
     flag = "--write-auto-subs" if auto else "--write-subs"
+    prefix = f"subs_{uuid.uuid4().hex}_"
     rc, out, err = run([
         "yt-dlp", "--skip-download", "--no-warnings", "--no-playlist",
         flag, "--sub-langs", langs, "--sub-format", "vtt/best", "--convert-subs", "vtt",
-        "-o", str(tmp / "%(id)s.%(ext)s"), url], timeout=120)
-    vtts = sorted(tmp.glob("*.vtt"))
+        "-o", str(tmp / f"{prefix}%(id)s.%(ext)s"), url], timeout=120)
+    vtts = sorted(tmp.glob(f"{prefix}*.vtt"))
     return vtts[0] if vtts else None
 
 
@@ -164,32 +173,52 @@ def quality_gate(lines):
 
 def captions_path(url, meta, tmp):
     """Ladder steps 1-2. Returns (lines, lang, kind) or (None, None, None)."""
-    # 1a. manual English
-    vtt = fetch_vtt(url, tmp, "en,en-US,en-GB", auto=False)
-    if vtt:
-        lines = vtt_to_lines(vtt)
-        ok, why = quality_gate(lines)
-        if ok:
-            return lines, "en", "captions-manual-en"
-        log(f"manual en captions failed gate: {why}")
-    # 1b. auto English (incl. en-orig)
-    vtt = fetch_vtt(url, tmp, "en,en-US,en-GB,en-orig", auto=True)
-    if vtt:
-        lines = vtt_to_lines(vtt)
-        ok, why = quality_gate(lines)
-        if ok:
-            return lines, "en", "captions-auto-en"
-        log(f"auto en captions failed gate: {why}")
-    # 2. native language captions
+    manual = meta.get("subtitles")
+    automatic = meta.get("automatic_captions")
+    candidates = None
+    if isinstance(manual, dict) and isinstance(automatic, dict):
+        manual_en = [code for code in manual if code.lower() in ("en", "en-us", "en-gb")]
+        automatic_en = [code for code in automatic
+                        if code.lower() in ("en", "en-us", "en-gb", "en-orig")]
+        candidates = []
+        if manual_en:
+            candidates.append((",".join(manual_en), False, "en", "captions-manual-en"))
+        if automatic_en:
+            candidates.append((",".join(automatic_en), True, "en", "captions-auto-en"))
+
     lang = (meta.get("language") or meta.get("default_audio_language") or "").split("-")[0]
     if lang and lang != "en":
-        vtt = fetch_vtt(url, tmp, f"{lang}.*,{lang}", auto=True)
-        if vtt:
-            lines = vtt_to_lines(vtt)
-            ok, why = quality_gate(lines)
-            if ok:
-                return lines, lang, "captions-native"
-            log(f"native {lang} captions failed gate: {why}")
+        if candidates is None:
+            candidates = [
+                ("en,en-US,en-GB", False, "en", "captions-manual-en"),
+                ("en,en-US,en-GB,en-orig", True, "en", "captions-auto-en"),
+            ]
+        native_codes = [
+            code for code in automatic
+            if code.lower() == lang or code.lower().startswith(lang + "-")
+        ] if isinstance(automatic, dict) else []
+        if candidates is not None and (not isinstance(manual, dict) or not isinstance(automatic, dict)):
+            candidates.append((f"{lang}.*,{lang}", True, lang, "captions-native"))
+        elif native_codes:
+            candidates.append((",".join(native_codes), True, lang, "captions-native"))
+    elif candidates is None:
+        candidates = [
+            ("en,en-US,en-GB", False, "en", "captions-manual-en"),
+            ("en,en-US,en-GB,en-orig", True, "en", "captions-auto-en"),
+        ]
+
+    for langs, auto, result_lang, kind in candidates:
+        progress(f"Checking {result_lang} {'automatic' if auto else 'manual'} captions")
+        started = time.perf_counter()
+        vtt = fetch_vtt(url, tmp, langs, auto=auto)
+        progress(f"Caption probe finished in {time.perf_counter() - started:.1f}s")
+        if not vtt:
+            continue
+        lines = vtt_to_lines(vtt)
+        ok, why = quality_gate(lines)
+        if ok:
+            return lines, result_lang, kind
+        log(f"{kind} failed gate: {why}")
     return None, None, None
 
 
@@ -201,12 +230,24 @@ def english_enabled():
         ("1", "true", "on", "yes")
 
 
+_TRANSLATION_SYSTEM = (
+    "You translate text into natural, fluent English. Keep every [[n]] marker "
+    "exactly where it appears. Do not add commentary, headings or explanations. "
+    "Output only the translation.")
+
+
+def _translation_token_limits(text):
+    input_tokens = ai_client._est_tokens(text, _TRANSLATION_SYSTEM)
+    max_tokens = min(4096, max(1, math.ceil(input_tokens * 1.2)))
+    return input_tokens, max_tokens
+
+
 def _ai_translate(text):
-    sysp = ("You translate text into natural, fluent English. Keep every [[n]] marker "
-            "exactly where it appears. Do not add commentary, headings or explanations. "
-            "Output only the translation.")
+    _, max_tokens = _translation_token_limits(text)
     try:
-        return ai_client.complete(text, system=sysp, max_tokens=4096)
+        return ai_client.complete(text, system=_TRANSLATION_SYSTEM, max_tokens=max_tokens)
+    except ai_client.AIError as exc:
+        raise IngestError(f"translation failed: {exc.reason}", retryable=exc.retryable)
     except Exception as exc:
         raise IngestError(f"translation failed: {exc}", retryable=True)
 
@@ -224,17 +265,34 @@ def translate_lines(lines, src_lang, engine_prefix="captions"):
             retryable=False)
     chunks, cur, n = [], [], 0
     for i, (off, t) in enumerate(lines):
-        cur.append((i, off, t))
-        n += len(t) + 1
-        if n >= TRANS_CHUNK:
+        row = (i, off, t)
+        candidate = cur + [row]
+        marked = "\n".join(f"[[{idx}]]{line}" for idx, _, line in candidate)
+        input_tokens, max_tokens = _translation_token_limits(marked)
+        too_large = input_tokens + max_tokens > ai_client.TPM_BUDGET
+        over_chunk = n + len(t) + 1 > TRANS_CHUNK
+        if cur and (too_large or over_chunk):
             chunks.append(cur)
-            cur, n = [], 0
+            cur, n = [row], len(t) + 1
+            marked = f"[[{i}]]{t}"
+            input_tokens, max_tokens = _translation_token_limits(marked)
+            too_large = input_tokens + max_tokens > ai_client.TPM_BUDGET
+        else:
+            cur, n = candidate, n + len(t) + 1
+        if too_large:
+            raise IngestError(
+                f"translation chunk estimate ({input_tokens + max_tokens} tokens) exceeds "
+                f"configured TPM_BUDGET ({ai_client.TPM_BUDGET}); reduce the input or "
+                "adjust the account-specific budget",
+                retryable=False)
     if cur:
         chunks.append(cur)
     out = []
     for ci, ch in enumerate(chunks):
         marked = "\n".join(f"[[{i}]]{t}" for i, _, t in ch)
+        started = time.perf_counter()
         eng = _ai_translate(marked)
+        progress(f"Translation chunk {ci + 1}/{len(chunks)} returned in {time.perf_counter() - started:.1f}s")
         pieces = {}
         for m in re.finditer(r"\[\[(\d+)\]\]\s*(.*?)(?=\[\[\d+\]\]|\Z)", eng, re.S):
             pieces[int(m.group(1))] = m.group(2).strip()
@@ -275,18 +333,24 @@ def groq_key():
 
 
 def download_audio(url, tmp):
+    progress("Downloading source audio")
+    started = time.perf_counter()
     rc, out, err = run([
-        "yt-dlp", "--no-playlist", "--no-warnings",
+        "yt-dlp", "--no-playlist", "--no-warnings", "--concurrent-fragments", "4",
         "-f", "bestaudio[ext=m4a]/bestaudio/best",
         "-o", str(tmp / "src.%(ext)s"), url], timeout=600)
     srcs = [p for p in tmp.glob("src.*")]
     if rc != 0 or not srcs:
         raise IngestError(f"audio download failed: {err.strip()[-300:]}", retryable=True)
+    progress(f"Audio download finished in {time.perf_counter() - started:.1f}s")
     small = tmp / "audio16k.m4a"
+    progress("Preparing audio for transcription")
+    started = time.perf_counter()
     rc, out, err = run(["ffmpeg", "-y", "-i", str(srcs[0]), "-ar", "16000", "-ac", "1",
                         "-c:a", "aac", "-b:a", "32k", str(small)], timeout=300)
     if rc != 0 or not small.exists():
         raise IngestError(f"audio convert failed: {err.strip()[-200:]}")
+    progress(f"Audio preparation finished in {time.perf_counter() - started:.1f}s")
     return small
 
 
@@ -313,7 +377,8 @@ def groq_post(endpoint, audio_path, key):
             time.sleep(MIN_GROQ_GAP - gap)
         _LAST_GROQ[0] = time.monotonic()
     boundary = uuid.uuid4().hex
-    fields = [("model", GROQ_MODEL), ("response_format", "verbose_json"),
+    model = GROQ_TRANSLATION_MODEL if endpoint == "translations" else GROQ_TRANSCRIPTION_MODEL
+    fields = [("model", model), ("response_format", "verbose_json"),
               ("timestamp_granularities[]", "segment")]
     body = b""
     for name, val in fields:
@@ -334,8 +399,11 @@ def groq_post(endpoint, audio_path, key):
             return json.loads(resp.read().decode())
     except urllib.error.HTTPError as e:
         detail = e.read().decode(errors="replace")[:200]
+        e.close()
         if e.code == 429:
-            raise IngestError(f"Groq rate limit (429): {detail}", retryable=True)
+            retry_after = e.headers.get("Retry-After") if e.headers else None
+            hint = f"; Retry-After: {retry_after}" if retry_after else ""
+            raise IngestError(f"Groq rate limit (429){hint}: {detail}", retryable=True)
         if e.code in (401, 403):
             raise IngestError(f"Groq auth failed ({e.code}) — check the key")
         raise IngestError(f"Groq HTTP {e.code}: {detail}", retryable=e.code >= 500)
@@ -350,8 +418,10 @@ def groq_path(url, tmp, translate=False):
     endpoint = "translations" if translate else "transcriptions"
     lines, lang = [], None
     for i, (chunk, offset) in enumerate(chunks):
-        log(f"Groq {endpoint}: chunk {i + 1}/{len(chunks)} ({chunk.stat().st_size // 1024} KB)")
+        progress(f"Sending audio chunk {i + 1}/{len(chunks)} for {endpoint}")
+        started = time.perf_counter()
         res = groq_post(endpoint, chunk, key)
+        progress(f"Audio chunk {i + 1}/{len(chunks)} returned in {time.perf_counter() - started:.1f}s")
         lang = lang or res.get("language")
         for seg in res.get("segments", []):
             text = re.sub(r"\s+", " ", (seg.get("text") or "").strip())
@@ -359,8 +429,6 @@ def groq_path(url, tmp, translate=False):
                 lines.append((offset + float(seg.get("start", 0)), text))
         if not res.get("segments") and res.get("text"):
             lines.append((offset, res["text"].strip()))
-        if i < len(chunks) - 1:
-            time.sleep(3)                      # respect 20 RPM
     ok, why = quality_gate(lines)
     if not ok:
         raise IngestError(f"Groq transcript failed quality gate: {why}", retryable=True)

@@ -17,7 +17,7 @@ export function mountIntake(root, actions) {
         <legend>Workflow</legend>
         <div class="field">
           <label for="workflow">Choose a path</label>
-          <select id="workflow">
+          <select id="workflow" name="workflow">
             <option value="A">A — video URL → transcript → prompt</option>
             <option value="B">B — instruction + documents only</option>
           </select>
@@ -29,19 +29,19 @@ export function mountIntake(root, actions) {
         <legend>Source</legend>
         <div class="field" id="urlField">
           <label for="url">YouTube URL</label>
-          <input id="url" type="url" inputmode="url" placeholder="https://www.youtube.com/watch?v=…" aria-describedby="urlHelp urlError">
+          <input id="url" name="url" type="url" inputmode="url" autocomplete="url" placeholder="https://www.youtube.com/watch?v=…" aria-describedby="urlHelp urlError">
           <span class="helper" id="urlHelp">Video or playlist link. Required for Workflow A.</span>
           <span class="helper field-error hidden" id="urlError">Paste a URL for Workflow A.</span>
         </div>
         <div class="field">
           <label for="instr">Instruction <span class="eyebrow">required</span></label>
-          <textarea id="instr" placeholder="e.g. turn this into a 5-step build plan" aria-describedby="instrHelp instrError"></textarea>
+          <textarea id="instr" name="instructions" autocomplete="off" placeholder="e.g. turn this into a 5-step build plan…" aria-describedby="instrHelp instrError"></textarea>
           <span class="helper" id="instrHelp">Tell Hermes what to do with the transcript and files.</span>
           <span class="helper field-error hidden" id="instrError">Write an instruction first.</span>
         </div>
         <div class="field">
           <label for="engine">Transcript engine</label>
-          <select id="engine">
+          <select id="engine" name="engine">
             <option value="auto">auto — captions → Groq → offline</option>
             <option value="captions">captions only (free)</option>
             <option value="groq">Groq</option>
@@ -59,7 +59,7 @@ export function mountIntake(root, actions) {
             <strong>Drop files here</strong>
             or click to browse · max 20 files / 50 MB total
           </div>
-          <input id="files" type="file" multiple hidden>
+          <input id="files" name="files" type="file" multiple hidden>
           <div class="chips" id="chips"></div>
           <span class="helper">PDFs, Word, Excel, slides, images, notes.</span>
         </div>
@@ -69,23 +69,23 @@ export function mountIntake(root, actions) {
         <legend>Options</legend>
         <div class="checks">
           <div class="check-row">
-            <input type="checkbox" id="isPlaylist">
+            <input type="checkbox" id="isPlaylist" name="is_playlist">
             <label for="isPlaylist">Input is a playlist</label>
           </div>
           <div class="check-sub hidden" id="playlistSub">
             <label for="playlistMode">Playlist mode</label>
-            <select id="playlistMode">
+            <select id="playlistMode" name="playlist_mode">
               <option value="parallel">parallel — up to 3 at once</option>
               <option value="sequential">1-by-1 — in order</option>
             </select>
           </div>
           <div class="check-row">
-            <input type="checkbox" id="hermesFlavor">
+            <input type="checkbox" id="hermesFlavor" name="hermes_ready">
             <label for="hermesFlavor">Hermes-ready output <span class="eyebrow">opt-in</span></label>
           </div>
           <span class="helper">Adds the Hermes vault / wiki setup contract when your instruction asks for one. Otherwise it only sets the target label in the document.</span>
           <div class="check-row">
-            <input type="checkbox" id="deep">
+            <input type="checkbox" id="deep" name="deep_extraction">
             <label for="deep">Deep extraction (chunked) <span class="eyebrow">long videos</span></label>
           </div>
         </div>

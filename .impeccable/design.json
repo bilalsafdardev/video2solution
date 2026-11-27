@@ -1,0 +1,242 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-27T19:57:37+05:00",
+  "title": "Design System: Video2Solution",
+  "extensions": {
+    "colorMeta": {
+      "background-ink": {
+        "role": "neutral",
+        "displayName": "Deep Forest Ink",
+        "canonical": "#101814"
+      },
+      "surface-card": {
+        "role": "neutral",
+        "displayName": "Forest Card",
+        "canonical": "#18231d"
+      },
+      "surface-raised": {
+        "role": "neutral",
+        "displayName": "Raised Evergreen",
+        "canonical": "#202e25"
+      },
+      "surface-hover": {
+        "role": "neutral",
+        "displayName": "Canopy Hover",
+        "canonical": "#2a3b30"
+      },
+      "foreground": {
+        "role": "neutral",
+        "displayName": "Warm Paper",
+        "canonical": "#f4f1e8"
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Mist",
+        "canonical": "#c4cec4"
+      },
+      "subtle": {
+        "role": "neutral",
+        "displayName": "Sage",
+        "canonical": "#9aa99d"
+      },
+      "border": {
+        "role": "neutral",
+        "displayName": "Forest Border",
+        "canonical": "#3a4b3f"
+      },
+      "border-strong": {
+        "role": "neutral",
+        "displayName": "Strong Moss Border",
+        "canonical": "#6c7d70"
+      },
+      "action-green": {
+        "role": "primary",
+        "displayName": "Field Green",
+        "canonical": "#78b887"
+      },
+      "focus-teal": {
+        "role": "tertiary",
+        "displayName": "Focus Teal",
+        "canonical": "#73d6c6"
+      },
+      "active-jade": {
+        "role": "secondary",
+        "displayName": "Active Jade",
+        "canonical": "#24584d"
+      },
+      "completion-mint": {
+        "role": "tertiary",
+        "displayName": "Completion Mint",
+        "canonical": "#79c494"
+      },
+      "ready-green": {
+        "role": "tertiary",
+        "displayName": "Ready Green",
+        "canonical": "#28533a"
+      },
+      "warning-amber": {
+        "role": "tertiary",
+        "displayName": "Warning Amber",
+        "canonical": "#e6aa54"
+      },
+      "error-clay": {
+        "role": "tertiary",
+        "displayName": "Error Clay",
+        "canonical": "#f09a87"
+      },
+      "failed-red": {
+        "role": "tertiary",
+        "displayName": "Failed Red",
+        "canonical": "#663a35"
+      }
+    },
+    "typographyMeta": {
+      "title": {
+        "displayName": "Panel and app titles",
+        "purpose": "Compact headings for the app shell and drawers."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Instructions, helper copy, and general reading."
+      },
+      "label": {
+        "displayName": "Field-guide label",
+        "purpose": "Compact field labels and metadata."
+      }
+    },
+    "shadows": [
+      {
+        "name": "hovered-row",
+        "value": "0 10px 24px #0008",
+        "purpose": "Subtle lift on hovered library rows."
+      },
+      {
+        "name": "floating-menu",
+        "value": "0 16px 40px #0009",
+        "purpose": "Separate an open action menu from the library."
+      },
+      {
+        "name": "focused-overlay",
+        "value": "0 24px 60px #000b",
+        "purpose": "Elevate drawers and dialogs above the work surface."
+      }
+    ],
+    "motion": [
+      {
+        "name": "motion-fast",
+        "value": "120ms",
+        "purpose": "Quick button and border feedback."
+      },
+      {
+        "name": "motion-base",
+        "value": "180ms",
+        "purpose": "Drawer and panel state changes."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "0.01ms",
+        "purpose": "Near-zero transition and animation duration when reduced motion is requested."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "wide",
+        "value": "1400px"
+      },
+      {
+        "name": "stacked",
+        "value": "1100px"
+      },
+      {
+        "name": "compact",
+        "value": "600px"
+      },
+      {
+        "name": "narrow",
+        "value": "420px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Action",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Use for the main workflow action.",
+      "html": "<button class='ds-button-primary'>Run workflow</button>",
+      "css": ".ds-button-primary { background: var(--color-accent); color: var(--color-on-accent); padding: 12px 16px; border: 0; border-radius: 10px; font: 750 16px/1.35 'IBM Plex Sans', system-ui, sans-serif; transition: filter 120ms, transform 120ms; } .ds-button-primary:hover { filter: brightness(1.06); } .ds-button-primary:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; } .ds-button-primary:active { transform: translateY(1px); }"
+    },
+    {
+      "name": "Secondary Action",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Use for supporting actions in headers and panels.",
+      "html": "<button class='ds-button-secondary'>Manual</button>",
+      "css": ".ds-button-secondary { background: var(--panel2); color: var(--color-foreground); padding: 8px 12px; border: 1px solid var(--line-strong); border-radius: 10px; font: 650 12px/1.35 'IBM Plex Sans', system-ui, sans-serif; transition: background 120ms, border-color 120ms; } .ds-button-secondary:hover { background: var(--panel3); border-color: var(--color-link); } .ds-button-secondary:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; }"
+    },
+    {
+      "name": "Text Field",
+      "kind": "input",
+      "refersTo": "input-text",
+      "description": "Use for labeled source, search, and instruction fields.",
+      "html": "<label class='ds-field'>YouTube URL<input class='ds-input' type='url' placeholder='https://www.youtube.com/watch?v=…'></label>",
+      "css": ".ds-field { display: grid; gap: 4px; color: var(--color-foreground); font: 600 12px/1.35 'IBM Plex Sans', system-ui, sans-serif; } .ds-input { background: var(--color-background); color: var(--color-foreground); border: 1px solid var(--color-border-strong); border-radius: 10px; padding: 10px 12px; font: 400 14px/1.6 'IBM Plex Sans', system-ui, sans-serif; } .ds-input:focus-visible { border-color: var(--color-link); outline: 3px solid var(--color-focus); outline-offset: 2px; }"
+    },
+    {
+      "name": "Panel",
+      "kind": "card",
+      "refersTo": "panel",
+      "description": "Use for library and drawer content containers.",
+      "html": "<section class='ds-panel'><h2>Library</h2><p>Source records and documents</p></section>",
+      "css": ".ds-panel { background: var(--color-card); color: var(--color-foreground); border: 1px solid var(--color-border); border-radius: 14px; padding: 16px; } .ds-panel h2 { margin: 0 0 12px; font: 650 16px/1.35 'IBM Plex Sans', system-ui, sans-serif; } .ds-panel p { margin: 0; color: var(--color-muted); font: 400 14px/1.6 'IBM Plex Sans', system-ui, sans-serif; }"
+    },
+    {
+      "name": "Active Status Badge",
+      "kind": "chip",
+      "refersTo": "status-active",
+      "description": "Use for work that is currently in progress.",
+      "html": "<span class='ds-status-active'>Transcribing</span>",
+      "css": ".ds-status-active { display: inline-flex; align-items: center; gap: 5px; background: var(--state-active); color: #16463b; border: 1px solid var(--state-active); border-radius: 99px; padding: 3px 9px 3px 7px; font: 650 11px/1.35 'IBM Plex Sans', system-ui, sans-serif; } .ds-status-active::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }"
+    },
+    {
+      "name": "Metadata Tag",
+      "kind": "chip",
+      "refersTo": "metadata-tag",
+      "description": "Use for incidental source and engine metadata, never job state.",
+      "html": "<span class='ds-metadata-tag'>workflow A</span>",
+      "css": ".ds-metadata-tag { display: inline-flex; align-items: center; background: transparent; color: var(--color-subtle); border: 1px solid var(--color-border); border-radius: 6px; padding: 2px 7px; font: 500 11px/1.35 'IBM Plex Sans', system-ui, sans-serif; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Practical field manual with source-to-step spine",
+    "overview": "Video2Solution is an Operate surface for turning a chosen source and instruction into a reviewable, practical Markdown result. The visual system makes the path from source evidence to usable steps legible: the library stays primary, while intake and reading open as focused drawers.\n\nDeep forest ink and layered green surfaces reduce glare while preserving the field-manual character. Bright green actions, teal links, warm text, full borders, and clear state colors keep dense records scannable without decorative noise.",
+    "keyCharacteristics": [
+      "Source and result remain visibly connected.",
+      "Strong borders and layered forest surfaces organize dense information.",
+      "Color is reserved for actions, progress, warnings, errors, and completion."
+    ],
+    "rules": [
+      {
+        "name": "The State-Color Rule",
+        "body": "Bright green is for action, jade for active progress, amber for warnings, red for failure, and green for completion. Never make metadata tags look like status badges.",
+        "section": "colors"
+      },
+      {
+        "name": "The No-Gradient Rule",
+        "body": "Keep surfaces solid; use tone, borders, and purposeful shadows to express hierarchy.",
+        "section": "colors"
+      }
+    ],
+    "dos": [
+      "Do keep the library as the main work area and use drawers for intake and reading.",
+      "Do keep status badges solid and metadata tags outlined.",
+      "Do reserve green for completion and ready states.",
+      "Do show keyboard focus, reduce motion when requested, and keep long user content wrapped."
+    ],
+    "donts": [
+      "Don't use decorative gradients or use the same style for metadata and status.",
+      "Don't imply support for deferred social-post or image-ingestion workflows.",
+      "Don't let overlays obscure keyboard focus or allow their scroll gestures to leak to the page behind them."
+    ]
+  }
+}

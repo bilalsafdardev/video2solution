@@ -204,6 +204,8 @@ def watch_job(jid):
         lines.append(line)
         with JLOCK:
             job["lines"] = (job["lines"] + [line])[-30:]
+        if line.startswith("[progress] "):
+            publish("progress", {"id": jid, "message": line[len("[progress] "):]})
     rc = proc.wait()
     result = None
     for line in reversed(lines):
@@ -433,6 +435,7 @@ class Handler(BaseHTTPRequestHandler):
             body = (APP / "index.html").read_bytes()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -445,6 +448,7 @@ class Handler(BaseHTTPRequestHandler):
             body = path.read_bytes()
             self.send_response(200)
             self.send_header("Content-Type", mimetypes.guess_type(path.name)[0] or "text/plain")
+            self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)

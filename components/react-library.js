@@ -4,7 +4,7 @@
 // React.createElement, and React escapes every text child, so untrusted
 // titles/urls can never become markup.
 // app.js falls back to the vanilla component when the vendored builds are absent.
-import { S, stageLabel, categoryOf, jobFor, statusKind } from './shared.js'
+import { S, stageLabel, categoryOf, jobFor, statusKind, displayedStage } from './shared.js'
 import { itemMenu, playlistMenu, badgeMenu, tagMenu } from './dialogs.js'
 import { playlistCount } from './library-count.js'
 
@@ -61,7 +61,8 @@ function isCollapsed(key) {
 function stageMatches(item, filter) {
   const st = item.stage || 'queued'
   if (filter === 'all') return true
-  if (filter === 'active') return ACTIVE_STAGES.includes(st)
+  if (filter === 'active') return ACTIVE_STAGES.includes(st) && Boolean(jobFor(item.slug))
+  if (filter === 'interrupted') return displayedStage(item) === 'interrupted'
   if (filter === 'ready') return st === 'ready'
   if (filter === 'failed') return st === 'failed' || st === 'cancelled'
   return st === filter
@@ -79,13 +80,13 @@ function toggleGroup(key) {
 function RowItem({ item, actions }) {
   const job = jobFor(item.slug)
   const extras = extrasFor(item)
-  const stage = item.stage || 'queued'
+  const stage = displayedStage(item)
   return html`
     <article className=${cx('row', S.current === item.slug && 'on', job && 'active')}
              data-slug=${item.slug} aria-busy=${job ? 'true' : 'false'}>
       <div className="rowtop">
         ${item.thumbnail
-          ? html`<img className="thumb" src=${item.thumbnail} alt="" loading="lazy" referrerPolicy="no-referrer" />`
+          ? html`<img className="thumb" src=${item.thumbnail} alt="" width="64" height="40" loading="lazy" referrerPolicy="no-referrer" />`
           : html`<span className=${cx('thumb-accent', 'state-' + statusKind(stage))} aria-hidden="true" />`}
         <button className="row-open" type="button" aria-label=${'Open ' + (item.title || item.slug)}
                 onClick=${() => actions.select(item.slug)}>
@@ -137,6 +138,7 @@ function LibraryApp({ actions }) {
   const playlists = S.items.filter(i => i.is_playlist && !i.parent).map(i => i.slug)
   const extraStages = Object.keys(S.badges.stages || {})
     .filter(v => !ACTIVE_STAGES.includes(v) && !['ready','failed','cancelled'].includes(v))
+  if (S.items.some(i => displayedStage(i) === 'interrupted')) extraStages.push('interrupted')
   const parents = groups.playlists.filter(r => r.is_playlist && !r.parent)
   const loose = groups.playlists.filter(r => !r.is_playlist && !r.parent)
   const courseKeys = [...new Set(groups.courses.map(courseKey))]
@@ -195,7 +197,7 @@ function LibraryApp({ actions }) {
         </select>
       </div>
       <div className="more-stages" id="moreStages" role="group" aria-label="More stage filters">
-        ${extraStages.map(v => html`
+        ${[...new Set(extraStages)].map(v => html`
           <button key=${v} type="button" className=${cx('badge', S.filterStage === v && 'on')}
                   data-stage=${v} aria-pressed=${S.filterStage === v}
                   onClick=${() => setStage(v)}>${stageLabel(v)}</button>`)}
@@ -293,6 +295,7 @@ function LibraryApp({ actions }) {
 
 export function mountReactLibrary(root, actions) {
   const container = document.createElement('div')
+  container.className = 'library-content'
   root.appendChild(container)
   window.ReactDOM.createRoot(container).render(html`<${LibraryApp} actions=${actions} />`)
   // React owns this DOM now; the vanilla render() entry point becomes a no-op.

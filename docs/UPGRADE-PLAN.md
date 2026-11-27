@@ -218,7 +218,11 @@ the vanilla UI with no console errors; `docs/` still never served.
 |---|---|---|
 | `V2S_PORT` | `8765` | server port |
 | `VS_LIBRARY` | `./library` | library root |
-| `V2S_TPM_BUDGET` | `6000` | client-side Groq tokens/min budget |
+| `V2S_TPM_BUDGET` | `6000` | local estimated text-token budget; provider limits vary by account/model |
+| `V2S_GROQ_TRANSCRIPTION_MODEL` | `whisper-large-v3-turbo` | Groq audio transcription model |
+| `V2S_GROQ_TRANSLATION_MODEL` | `whisper-large-v3` | Groq audio translation model |
+| `V2S_GROQ_MIN_GAP` | `3.5` | local seconds between Groq audio requests |
+| `V2S_TRANSLATION_GAP` | `1.0` | local seconds between text translation requests |
 | `V2S_TRASH_PURGE_ENABLED` | `true` | enable the background sweep |
 | `V2S_TRASH_PURGE_HOURS` | `24` | age threshold |
 | `V2S_TRASH_PURGE_MIN_BYTES` | `52428800` | 50 MiB size threshold |

@@ -7,7 +7,7 @@ import { mountReader } from './components/reader.js'
 import { confirmRemove, rerunDialog } from './components/dialogs.js'
 import { mountManual } from './components/manual.js'
 import { mountTrash } from './components/trash.js'
-import { onRefresh, onFinish, jobsRefresh, stopRun, markStarted } from './components/jobs.js'
+import { onRefresh, onFinish, jobsRefresh, stopRun, markStarted, setJobStatus } from './components/jobs.js'
 import { startLive } from './components/live.js'
 
 const intake = mountIntake($('intake'), {run: runWorkflow})
@@ -20,22 +20,43 @@ const manualDrawer = $('manualDrawer')
 const manual = mountManual($('manual'))
 const trashDrawer = $('trashDrawer')
 const trash = mountTrash($('trash'))
-function openIntake() { intakeDrawer.classList.add('open'); intakeDrawer.setAttribute('aria-hidden','false') }
-function closeIntake() { intakeDrawer.classList.remove('open'); intakeDrawer.setAttribute('aria-hidden','true') }
-function openReader() { readerDrawer.classList.add('open'); readerDrawer.setAttribute('aria-hidden','false'); $('closeReader').classList.remove('hidden') }
+let activeDrawer = null
+const drawerRestoreFocus = new WeakMap()
+const FOCUSABLE = 'a[href],button:not(:disabled),input:not(:disabled):not([type="hidden"]),select:not(:disabled),textarea:not(:disabled),[tabindex]:not([tabindex="-1"])'
+
+function openDrawer(drawer, focusTarget, returnFocus=document.activeElement) {
+  if (activeDrawer && activeDrawer !== drawer) closeDrawer(activeDrawer, false)
+  drawerRestoreFocus.set(drawer, returnFocus)
+  drawer.classList.add('open')
+  drawer.setAttribute('aria-hidden','false')
+  activeDrawer = drawer
+  focusTarget.focus()
+}
+function closeDrawer(drawer, restoreFocus=true) {
+  if (!drawer.classList.contains('open')) return
+  drawer.classList.remove('open')
+  drawer.setAttribute('aria-hidden','true')
+  if (activeDrawer === drawer) activeDrawer = null
+  const target = drawerRestoreFocus.get(drawer)
+  if (restoreFocus && target instanceof HTMLElement && target.isConnected) target.focus()
+}
+function openIntake() { openDrawer(intakeDrawer, $('closeIntake')) }
+function closeIntake() { closeDrawer(intakeDrawer) }
+function openReader(returnFocus=document.activeElement) {
+  openDrawer(readerDrawer, $('closeReader'), returnFocus)
+}
 function closeReader() {
-  readerDrawer.classList.remove('open'); readerDrawer.setAttribute('aria-hidden','true')
-  $('closeReader').classList.add('hidden')
+  closeDrawer(readerDrawer)
   S.current = null
   reader.setTitle('Reader'); reader.setDoc('Select an item from the library.')
   library && library.render()
 }
-function openManual() { manualDrawer.classList.add('open'); manualDrawer.setAttribute('aria-hidden','false'); manual.open() }
-function closeManual() { manualDrawer.classList.remove('open'); manualDrawer.setAttribute('aria-hidden','true') }
+function openManual() { openDrawer(manualDrawer, $('closeManual')); manual.open() }
+function closeManual() { closeDrawer(manualDrawer) }
 $('openManual').onclick = openManual
 $('closeManual').onclick = closeManual
-function openTrash() { trashDrawer.classList.add('open'); trashDrawer.setAttribute('aria-hidden','false'); trash.open() }
-function closeTrash() { trashDrawer.classList.remove('open'); trashDrawer.setAttribute('aria-hidden','true') }
+function openTrash() { openDrawer(trashDrawer, $('closeTrash')); trash.open() }
+function closeTrash() { closeDrawer(trashDrawer) }
 $('openTrash').onclick = openTrash
 $('closeTrash').onclick = closeTrash
 $('newRun').onclick = openIntake
@@ -45,7 +66,26 @@ manualDrawer.addEventListener('pointerdown', e => { if (e.target === manualDrawe
 trashDrawer.addEventListener('pointerdown', e => { if (e.target === trashDrawer) closeTrash() })
 intakeDrawer.addEventListener('pointerdown', e => { if (e.target === intakeDrawer) closeIntake() })
 readerDrawer.addEventListener('pointerdown', e => { if (e.target === readerDrawer) closeReader() })
-document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeIntake(); closeReader(); closeManual(); closeTrash() } })
+document.addEventListener('keydown', e => {
+  if (!activeDrawer) return
+  if (e.key === 'Escape') {
+    e.preventDefault()
+    closeDrawer(activeDrawer)
+    return
+  }
+  if (e.key !== 'Tab') return
+  const focusable = [...activeDrawer.querySelectorAll(FOCUSABLE)]
+    .filter(el => el.getClientRects().length > 0)
+  if (!focusable.length) { e.preventDefault(); return }
+  const first = focusable[0], last = focusable[focusable.length - 1]
+  if (e.shiftKey && (document.activeElement === first || document.activeElement === activeDrawer)) {
+    e.preventDefault()
+    last.focus()
+  } else if (!e.shiftKey && (document.activeElement === last || document.activeElement === activeDrawer)) {
+    e.preventDefault()
+    first.focus()
+  }
+})
 
 async function load() {
   const [lib, docs, badges] = await Promise.all([
@@ -71,12 +111,13 @@ async function show(tab='prompt') {
 }
 
 async function select(slug) {
+  const returnFocus = document.activeElement
   S.current = slug
   const item = S.items.find(x => x.slug === slug) || {}
   const kind = [item.workflow && `workflow ${item.workflow}`, item.stage].filter(Boolean).join(' · ')
   reader.setTitle(item.title || slug, kind || 'Item')
   library.render()
-  openReader()
+  openReader(returnFocus)
   await show(S.activeTab)
 }
 
@@ -137,11 +178,12 @@ const actions = {
     await load(); show()
   },
   async selectDoc(id) {
+    const returnFocus = document.activeElement
     const d = S.docs.find(x=>x.id===id)
     if (!d) return
     S.current = id
     reader.setTitle(d.name + ' · ' + d.type)
-    openReader()
+    openReader(returnFocus)
     const r = await api('/api/document?id=' + encodeURIComponent(id))
     reader.setDoc(r.ok ? r.text : (r.error || 'Document text unavailable.'))
   },
@@ -160,11 +202,18 @@ onRefresh(() => {
   $('count').textContent = `${real} videos · ${S.docs.length} docs`
 })
 onFinish(async v => {
-  if (v.state === 'cancelled') say('Stopped by you. State was preserved.', 'err')
+  if (v.state === 'cancelled') {
+    setJobStatus('Stopped', 'stopped')
+    say('Stopped by you. State was preserved.', 'err')
+  }
   else if (v.result?.ok) {
+    setJobStatus('Completed', 'done')
     say(`Done: ${v.result.slug || 'workflow'} · ${v.result.prompt_engine || ''}`, 'ok')
     intake.clearFiles()
-  } else say('Failed: ' + (v.result?.reason || v.result?.error || 'unknown error'), 'err')
+  } else {
+    setJobStatus('Run failed', 'failed')
+    say('Failed: ' + (v.result?.reason || v.result?.error || 'unknown error'), 'err')
+  }
   await load()
   const slug = v.slug || v.result?.slug
   if (slug) await select(slug)

@@ -176,8 +176,9 @@ binding rules remain §2; nothing here overrides them.
 ### 10.3 Environment
 `.env.example` is the authoritative template. The app reads only its own `.env`:
 `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `V2S_AI_MODEL`, `V2S_OPENROUTER_MODEL`,
-`V2S_TPM_BUDGET`, `V2S_PORT`, `VS_LIBRARY`, `V2S_TRASH_PURGE_*`,
-`V2S_ENGLISH_TRANSCRIPT`.
+`V2S_GROQ_TRANSCRIPTION_MODEL`, `V2S_GROQ_TRANSLATION_MODEL`,
+`V2S_TPM_BUDGET`, `V2S_GROQ_MIN_GAP`, `V2S_TRANSLATION_GAP`,
+`V2S_PORT`, `VS_LIBRARY`, `V2S_TRASH_PURGE_*`, `V2S_ENGLISH_TRANSCRIPT`.
 
 ### 10.4 English outputs
 Transcripts and deliverables are English regardless of input language. A

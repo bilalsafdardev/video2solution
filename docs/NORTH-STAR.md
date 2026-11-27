@@ -48,7 +48,7 @@ block adding them later (status-file state machine already supports it).
 |---|---|
 | agent-reach 1.6.1 installed, `~/.local/bin/agent-reach` | `agent-reach check youtube` → **3/3 PASS** (read 5.6 s, search 6.6 s, subtitle 7.2 s; backend yt-dlp; no login) |
 | Groq transcription works end-to-end | `agent-reach youtube transcribe I4EWvMFj37g` → `ok:true`, 2,961 chars, clean punctuated English. Key stored in agent-reach's config (`~/.agent-reach/`), **never print it** |
-| Groq free tier limits (official docs) | 20 RPM, 2,000 RPD, 7,200 audio-sec/hour, **28,800 audio-sec/day (8 h)**, 25 MB/file, `verbose_json` with `segment`+`word` timestamps, ~160–216× realtime. Exceeding → HTTP 429, **never auto-charges**. Docs state no training on data |
+| Groq rate limits (official docs) | RPM, RPD, TPM, and audio-minute limits vary by account and model; consult the current console. Treat HTTP 429 and `Retry-After` as authoritative. Audio requests use `verbose_json` with segment timestamps |
 | Groq endpoints | `api.groq.com/openai/v1/audio/transcriptions` (any lang → same lang) and `.../audio/translations` (any lang → **English**). Translation = `whisper-large-v3` ONLY; turbo cannot translate. Both multilingual, auto-detect |
 | Groq audio caveat | Only the **first audio track** is transcribed (dubbed videos → select track with yt-dlp BEFORE upload) |
 | voxtype 1.1.1 = offline ASR engine | `/usr/sbin/voxtype`, daemon running. Headless CLI: `voxtype transcribe FILE` (WAV, 16 kHz, mono). Model on disk: `~/.local/share/voxtype/models/ggml-base.en.bin` — **English-only**, base quality |
@@ -140,7 +140,7 @@ conversion. Nothing kept side-by-side. **One transcript, one engine, always.**
 ```
 1. Good English captions (manual > auto)?      → use them. FREE, no Groq call.
 2. Decent native-language captions?            → use them; Hermes reads natively. FREE.
-3. Groq whisper-large-v3:
+3. Groq whisper-large-v3-turbo for transcription; whisper-large-v3 for translations:
      default        → transcribe in ORIGINAL language (99+ langs, auto-detect)
      "groq-translate" or user asks English text → translations endpoint → English
 4. Offline fallback → voxtype transcribe (ENGLISH ONLY).

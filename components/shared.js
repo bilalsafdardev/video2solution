@@ -48,12 +48,18 @@ export function stageLabel(stage) {
 const STATUS_KIND = {
   queued: 'queued', transcribing: 'active', documents: 'active', prompting: 'active',
   ready: 'ready', failed: 'failed', cancelled: 'stopped', removed: 'stopped',
+  interrupted: 'interrupted',
 }
 export function statusKind(stage) {
   return STATUS_KIND[stage] || 'queued'
 }
 export function statusBadge(stage) {
   return `<span class="badge-status state-${statusKind(stage)}">${esc(stageLabel(stage))}</span>`
+}
+const RUNNING_STAGES = new Set(['transcribing', 'documents', 'prompting'])
+export function displayedStage(item) {
+  const stage = item.stage || 'queued'
+  return RUNNING_STAGES.has(stage) && !jobFor(item.slug) ? 'interrupted' : stage
 }
 export function metaTag(text) {
   return `<span class="tag">${esc(text)}</span>`

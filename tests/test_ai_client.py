@@ -61,6 +61,23 @@ class AIClientFallbackTests(unittest.TestCase):
             with self.assertRaises(ai_client.AIError):
                 ai_client.groq_complete("p")
 
+    def test_impossible_reservation_fails_without_waiting(self):
+        ai_client.TPM_BUDGET = 10
+        with patch.object(ai_client.time, "sleep") as sleep:
+            with self.assertRaisesRegex(ai_client.AIError, "exceeds configured TPM_BUDGET"):
+                ai_client._reserve("prompt", None, max_tokens=20)
+        sleep.assert_not_called()
+
+    def test_groq_rate_limit_preserves_retry_after(self):
+        with patch.object(ai_client, "_key", return_value="test-key"), \
+             patch.object(ai_client, "_post_json",
+                          return_value=(429, {"error": "slow down", "retry_after": "7"}, 1)), \
+             patch.object(ai_client, "_log"):
+            with self.assertRaises(ai_client.AIError) as ctx:
+                ai_client.groq_complete("p")
+        self.assertEqual(ctx.exception.retry_after, "7")
+        self.assertIn("Retry-After: 7", ctx.exception.reason)
+
 
 if __name__ == "__main__":
     unittest.main()

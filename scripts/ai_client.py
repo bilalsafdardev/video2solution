@@ -29,9 +29,8 @@ DEFAULT_MODEL = os.environ.get("V2S_AI_MODEL", "openai/gpt-oss-120b")
 # Free-tier fallback confirmed against the live OpenRouter model list.
 OPENROUTER_MODEL = os.environ.get("V2S_OPENROUTER_MODEL", "nvidia/nemotron-3-ultra-550b-a55b:free")
 USER_AGENT = "video2solution/1.0"
-# Client-side pacing. Groq's free tier enforces tokens-per-minute; the 413 we
-# hit reported an 8000 TPM limit. Reserve input + output conservatively and wait
-# for the rolling 60s window to free up. Override with V2S_TPM_BUDGET.
+# Local request-size pacing only; actual provider limits vary by account/model.
+# Reserve input + output conservatively and configure to your account with V2S_TPM_BUDGET.
 TPM_BUDGET = int(os.environ.get("V2S_TPM_BUDGET", "6000"))
 _rate_lock = threading.Lock()
 _rate_window = []  # [(monotonic_ts, estimated_tokens)]
@@ -46,6 +45,11 @@ def _est_tokens(*texts, reserve=0):
 def _reserve(prompt, system, max_tokens):
     """Block until this call fits in the rolling 60s budget. Bounded, never a tight loop."""
     est = _est_tokens(prompt, system, reserve=max_tokens)
+    if est > TPM_BUDGET:
+        raise AIError(
+            f"request estimate ({est} tokens) exceeds configured TPM_BUDGET "
+            f"({TPM_BUDGET}); reduce the request size or output token limit",
+            retryable=False)
     while True:
         with _rate_lock:
             now = time.monotonic()
@@ -67,13 +71,15 @@ def _reserve(prompt, system, max_tokens):
 
 
 class AIError(Exception):
-    def __init__(self, reason, retryable=False, provider=None, status=None, truncated=False):
+    def __init__(self, reason, retryable=False, provider=None, status=None,
+                 truncated=False, retry_after=None):
         super().__init__(reason)
         self.reason = reason
         self.retryable = retryable
         self.provider = provider
         self.status = status
         self.truncated = truncated
+        self.retry_after = retry_after
 
 
 def _log(entry):
@@ -104,7 +110,10 @@ def _post_json(url, payload, headers, timeout=180):
             return resp.status, json.loads(body), int((time.perf_counter() - started) * 1000)
     except urllib.error.HTTPError as e:
         detail = e.read().decode("utf-8", "replace")[:300]
-        return e.code, {"error": detail}, int((time.perf_counter() - started) * 1000)
+        retry_after = e.headers.get("Retry-After") if e.headers else None
+        e.close()
+        return e.code, {"error": detail, "retry_after": retry_after}, int(
+            (time.perf_counter() - started) * 1000)
     except (urllib.error.URLError, TimeoutError, ValueError) as e:
         return None, {"error": str(e)}, int((time.perf_counter() - started) * 1000)
 
@@ -141,8 +150,11 @@ def groq_complete(prompt, system=None, model=None, max_tokens=2048):
         return text
     if status == 429:
         _log({**base, "status": 429, "error": "rate limit"})
-        raise AIError("Groq rate limit (429) — stop and mark retryable; never loop",
-                      retryable=True, provider="groq", status=429)
+        retry_after = data.get("retry_after")
+        hint = f"; Retry-After: {retry_after}" if retry_after else ""
+        raise AIError(f"Groq rate limit (429){hint} — stop and mark retryable; never loop",
+                      retryable=True, provider="groq", status=429,
+                      retry_after=retry_after)
     if status in (401, 403):
         _log({**base, "status": status, "error": "auth failed"})
         raise AIError(f"Groq auth failed ({status}) — check GROQ_API_KEY in the app's own .env",
@@ -181,8 +193,11 @@ def openrouter_complete(prompt, system=None, max_tokens=2048):
         return text
     if status == 429:
         _log({**base, "status": 429, "error": "rate limit"})
-        raise AIError("OpenRouter rate limit (429) — stop and mark retryable; never loop",
-                      retryable=True, provider="openrouter", status=429)
+        retry_after = data.get("retry_after")
+        hint = f"; Retry-After: {retry_after}" if retry_after else ""
+        raise AIError(f"OpenRouter rate limit (429){hint} — stop and mark retryable; never loop",
+                      retryable=True, provider="openrouter", status=429,
+                      retry_after=retry_after)
     if status in (401, 403):
         _log({**base, "status": status, "error": "auth failed"})
         raise AIError(f"OpenRouter auth failed ({status}) — check OPENROUTER_API_KEY in the app's own .env",

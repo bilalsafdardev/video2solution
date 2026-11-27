@@ -229,7 +229,7 @@ anything that resolves outside `trash/`. An empty selection falls back to the
 |---|---|
 | Upload cap | 20 files / 50 MB total |
 | Transcript chunk size | 24 MB per Groq audio call |
-| Groq free-tier TPM | 8000 tokens/min (app budget: **6000**, override `V2S_TPM_BUDGET`) |
+| App-side Groq text budget | 6000 estimated tokens/min by default (`V2S_TPM_BUDGET`); this is not an account quota |
 | Output cap | 2048 tokens (one bounded retry at 4096, then a rule-based fallback) |
 | Deep extraction | auto-above 20,000 chars; brief capped at 12,000 chars |
 | Translation cap | 60,000 chars per transcript; past that the source language is kept and the error is recorded |
@@ -237,8 +237,9 @@ anything that resolves outside `trash/`. An empty selection falls back to the
 Guarantees that protect you from partial or stale output:
 
 - The model receives a **compact digest**, not the raw transcript.
-- A **client-side rolling budget** paces calls; on `429` the run stops and is
-  marked retryable — it never retries in a loop.
+- A **client-side rolling budget** paces text calls; an impossible reservation
+  fails immediately. Groq limits vary by account and model. On `429`, the run is
+  marked retryable, any `Retry-After` hint is shown, and it never retries in a loop.
 - Truncated output (`finish_reason: length`) is retried **once**, then falls back
   to a deterministic builder.
 - Every artifact (`PROMPT.md`, `transcript.md`, `instruction.txt`, playlist index)
@@ -263,7 +264,10 @@ but very long sources are still summarized rather than reproduced verbatim.
 - Secret-looking lines (`api_key`, `password`, `bearer …`, etc.) are dropped from
   extractions and outputs.
 - The Groq key is read only from the app's own `.env`.
-- Nothing is sent anywhere except the Groq API call for the prompt stage.
+- Audio is sent to Groq only when the selected transcription path uses Groq.
+  Prompt or translation text may also be sent to Groq; if `OPENROUTER_API_KEY`
+  is configured, the AI client may use OpenRouter after a missing Groq key or
+  Groq `429`. Other processing stays local.
 
 ---
 
@@ -275,9 +279,13 @@ but very long sources are still summarized rather than reproduced verbatim.
 | `VS_LIBRARY` | `./library` | Library root |
 | `GROQ_API_KEY` | — | Groq key (read only from the app's own `.env`) |
 | `OPENROUTER_API_KEY` | — | Optional free-tier fallback key |
-| `V2S_AI_MODEL` | `openai/gpt-oss-120b` | Groq model |
+| `V2S_AI_MODEL` | `openai/gpt-oss-120b` | Groq chat-completions model |
 | `V2S_OPENROUTER_MODEL` | `nvidia/nemotron-3-ultra-550b-a55b:free` | OpenRouter fallback model |
-| `V2S_TPM_BUDGET` | `6000` | Client-side Groq tokens/min budget |
+| `V2S_GROQ_TRANSCRIPTION_MODEL` | `whisper-large-v3-turbo` | Groq audio transcription model |
+| `V2S_GROQ_TRANSLATION_MODEL` | `whisper-large-v3` | Groq audio translation model; turbo does not support this endpoint |
+| `V2S_TPM_BUDGET` | `6000` | Local estimated tokens/min budget for text calls, not a provider quota |
+| `V2S_GROQ_MIN_GAP` | `3.5` | Local minimum spacing between Groq audio calls, seconds |
+| `V2S_TRANSLATION_GAP` | `1.0` | Local spacing between text translation calls, seconds |
 | `V2S_TRASH_PURGE_ENABLED` | `true` | Enable the background purge |
 | `V2S_TRASH_PURGE_HOURS` | `24` | Age threshold |
 | `V2S_TRASH_PURGE_MIN_BYTES` | `52428800` | 50 MB size threshold |

@@ -3,6 +3,7 @@ import sys
 import threading
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -51,6 +52,29 @@ class EventStreamTests(unittest.TestCase):
 
     def test_publish_without_subscribers_is_a_noop(self):
         server.publish("job", {"id": "nobody"})  # must not raise
+
+    def test_watch_job_publishes_incremental_progress(self):
+        jid = "progress-test"
+
+        class FakeProcess:
+            stdout = iter(("[progress] Transcribing source\n",
+                           '{"ok": true, "slug": "progress-test"}\n'))
+
+            def wait(self):
+                return 0
+
+        server.JOBS[jid] = {
+            "id": jid, "url": "", "slug": jid, "state": "running",
+            "cancelled": False, "started": 0, "finished": None,
+            "proc": FakeProcess(), "lines": [], "result": None,
+        }
+        try:
+            with patch.object(server, "publish") as publish:
+                server.watch_job(jid)
+            events = [call.args for call in publish.call_args_list]
+            self.assertIn(("progress", {"id": jid, "message": "Transcribing source"}), events)
+        finally:
+            server.JOBS.pop(jid, None)
 
 
 if __name__ == "__main__":

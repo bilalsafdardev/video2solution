@@ -8,10 +8,12 @@ Stages are written to status.json after every step, so a stop never leaves a
 half-state. The prompt-master block is local, stand-alone, and optional.
 """
 import argparse
+import fcntl
 import json
 import os
 import signal
 import sys
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
@@ -26,6 +28,7 @@ import document_builder as DB # noqa: E402
 
 APP_ROOT = V.APP_ROOT
 RECORDS = APP_ROOT / "data" / "records.json"
+_RECORD_THREAD_LOCK = threading.Lock()
 CURRENT = {"item": None, "library": None}
 
 
@@ -44,20 +47,31 @@ def load_records():
 
 def save_records(data):
     RECORDS.parent.mkdir(parents=True, exist_ok=True)
-    RECORDS.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    V.atomic_json_write(RECORDS, data)
 
 
 def record(slug, **fields):
-    data = load_records()
-    rows = data.setdefault("records", [])
-    row = next((r for r in rows if r.get("slug") == slug), None)
-    if not row:
-        row = {"slug": slug, "created": now()}
-        rows.append(row)
-    row.update(fields)
-    row["updated"] = now()
-    save_records(data)
-    return row
+    lock_path = RECORDS.with_name(".records.lock")
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with _RECORD_THREAD_LOCK, lock_path.open("a", encoding="utf-8") as lockfile:
+        fcntl.flock(lockfile.fileno(), fcntl.LOCK_EX)
+        try:
+            data = load_records()
+            rows = data.setdefault("records", [])
+            row = next((r for r in rows if r.get("slug") == slug), None)
+            if not row:
+                row = {"slug": slug, "created": now()}
+                rows.append(row)
+            row.update(fields)
+            row["updated"] = now()
+            save_records(data)
+            return row
+        finally:
+            fcntl.flock(lockfile.fileno(), fcntl.LOCK_UN)
+
+
+def progress(message):
+    print(f"[progress] {message}", flush=True)
 
 
 def stop_handler(signum, frame):
@@ -117,6 +131,7 @@ def process_one(url, instruction, workflow, engine, docs, use_pm, target,
     library = Path(library)
     duplicate = False
     if workflow == "A" and url:
+        progress("Reading video details")
         meta = I.yt_meta(url)
         vid = meta.get("id")
         existing = V.find_by_video_id(library, vid) if vid else None
@@ -131,10 +146,12 @@ def process_one(url, instruction, workflow, engine, docs, use_pm, target,
                 result = {"ok": True, "slug": item.name, "duplicate": True,
                           "reason": "already transcribed — redo with force"}
             else:
+                progress("Checking captions and transcribing audio")
                 res = I.ingest_single(url, library, engine=engine, instructions=instruction,
                                       force=force, attachments=(), meta=meta)
                 if not res.get("ok"):
                     return res
+                progress("Transcript ready")
                 item = library / res["slug"]
                 V.set_state(item, res["state"], stage="transcribing", workflow="A",
                             duplicate=False, error=None)
@@ -149,6 +166,7 @@ def process_one(url, instruction, workflow, engine, docs, use_pm, target,
             item = existing
             result = {"ok": True, "slug": item.name, "duplicate": False, "step": step}
     else:
+        progress("Preparing uploaded files")
         slug = f"{V.slugify(instruction[:60])}-direct"
         item = library / slug
         item.mkdir(parents=True, exist_ok=True)
@@ -165,6 +183,7 @@ def process_one(url, instruction, workflow, engine, docs, use_pm, target,
     save_instruction(item, instruction)
 
     if step in ("all", "documents"):
+        progress("Extracting supporting documents")
         entries, dup_docs, registered = [], [], []
         for doc in docs:
             entry, dup = D.register(doc, owner=item.name, force=force)
@@ -190,6 +209,7 @@ def process_one(url, instruction, workflow, engine, docs, use_pm, target,
             return result
 
     if step in ("all", "prompt"):
+        progress("Building Markdown deliverable")
         if step == "prompt":
             converted = []
             saved_ids = {entry.get("id") for entry in V.load_status(item).get("documents", [])}
@@ -213,6 +233,7 @@ def process_one(url, instruction, workflow, engine, docs, use_pm, target,
                        "extraction_engine": pm.get("extraction_engine"),
                        "chunks": pm.get("chunks"), "state": "ready"})
 
+    progress("Saving result to your library")
     record(item.name, workflow=workflow, stage="ready", url=url,
            instruction=instruction[:300], removed=False)
     return result
