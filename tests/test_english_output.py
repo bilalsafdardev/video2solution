@@ -117,12 +117,24 @@ class EnglishPolicyTests(unittest.TestCase):
             with self.assertRaises(ingest.IngestError):
                 ingest.translate_lines(lines, "ar")
 
-    def test_translate_lines_cap_rejects_non_english_fallback(self):
-        lines = [(0.0, "x" * (ingest.TRANS_MAX_CHARS + 1))]
-        with self.assertRaises(ingest.IngestError) as cm:
-            ingest.translate_lines(lines, "ar")
-        self.assertIn("cap", str(cm.exception))
-        self.assertFalse(cm.exception.retryable)
+    def test_translate_lines_no_longer_rejects_large_transcripts(self):
+        # The old 60,000-character cutoff forced a fallback to source language.
+        # Now the transcript is chunked and resumed instead.
+        lines = [(0.0, "x " * 30_001)]
+        calls = []
+
+        def fake(text):
+            calls.append(text)
+            return "\n".join(
+                f"[[{int(m.group(1))}]]Translated segment number {int(m.group(1))} with plenty of words to pass the quality gate"
+                for m in re.finditer(r"\[\[(\d+)\]\]", text))
+
+        with mock.patch.object(ingest, "_ai_translate", side_effect=fake), \
+                mock.patch.object(ingest, "TRANS_GAP", 0):
+            out, lang, kind = ingest.translate_lines(lines, "ar")
+        self.assertEqual(lang, "en")
+        self.assertGreater(len(calls), 1)
+        self.assertTrue(out)
 
     def test_translate_lines_chunks_long_input(self):
         lines = [(float(i), f"line {i}") for i in range(2000)]

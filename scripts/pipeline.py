@@ -23,6 +23,7 @@ sys.path.insert(0, str(SCRIPTS))
 import vslib as V          # noqa: E402
 import ingest as I         # noqa: E402
 import documents as D      # noqa: E402
+import groups as G         # noqa: E402
 import extract_intent as X # noqa: E402
 import document_builder as DB # noqa: E402
 
@@ -140,9 +141,12 @@ def run_prompt_master(item, instruction, docs, target, enabled, workflow="A", de
 
 def process_one(url, instruction, workflow, engine, docs, use_pm, target,
                 step, force, library, playlist_mode, deep=False, output_type="auto",
-                playlist_parent=None):
+                playlist_parent=None, group=None, group_kind=None):
     library = Path(library)
     output_type = DB.resolve_output_type(output_type, instruction)
+    group = str(group or "").strip()[:120] or None
+    if group:
+        G.ensure(group, group_kind or ("documents" if workflow == "B" else "videos"))
     duplicate = False
     if workflow == "A" and url:
         progress("Reading video details")
@@ -172,7 +176,7 @@ def process_one(url, instruction, workflow, engine, docs, use_pm, target,
                 item = library / res["slug"]
                 V.set_state(item, res["state"], stage="transcribing", workflow="A",
                             duplicate=False, error=None,
-                            output_type=output_type,
+                            output_type=output_type, group=group,
                             **({"playlist_parent": playlist_parent} if playlist_parent else {}))
                 result = {"ok": True, "slug": item.name, "duplicate": False, "engine": res.get("engine")}
             if step == "transcribe":
@@ -195,7 +199,9 @@ def process_one(url, instruction, workflow, engine, docs, use_pm, target,
         duplicate = (item / "instruction.txt").is_file() and not force
         V.set_state(item, "queued", stage="documents", workflow="B",
                     url=None, instructions=instruction, removed=False,
+                    title=instruction.strip()[:80] or slug,
                     output_type=output_type,
+                    group=group,
                     **({"playlist_parent": playlist_parent} if playlist_parent else {}))
         result = {"ok": True, "slug": item.name, "duplicate": duplicate,
                   "reason": "same instruction already exists — redo with force" if duplicate else None}
@@ -210,7 +216,7 @@ def process_one(url, instruction, workflow, engine, docs, use_pm, target,
         progress("Extracting supporting documents")
         entries, dup_docs, registered = [], [], []
         for doc in docs:
-            entry, dup = D.register(doc, owner=item.name, force=force)
+            entry, dup = D.register(doc, owner=item.name, force=force, topic=group)
             registered.append(entry)
             entries.append({"id": entry["id"], "name": entry["name"], "type": entry["type"]})
             if dup:
@@ -227,6 +233,7 @@ def process_one(url, instruction, workflow, engine, docs, use_pm, target,
         V.set_state(item, "understanding", stage="documents", workflow=workflow,
                     documents=entries, duplicate_docs=dup_docs,
                     duplicate=duplicate or bool(dup_docs), error=None,
+                    group=group,
                     output_type=output_type,
                     **({"playlist_parent": playlist_parent} if playlist_parent else {}))
         result.update({"documents": entries, "duplicate_docs": dup_docs})
@@ -310,7 +317,9 @@ def run(args):
                         force=args.force, library=parent, playlist_mode=args.playlist_mode,
                         deep=getattr(args, "deep", False),
                         output_type=getattr(args, "output_type", "auto"),
-                        playlist_parent=parent.name)
+                        playlist_parent=parent.name,
+                        group=getattr(args, "group", None),
+                        group_kind=getattr(args, "group_kind", None))
 
         if args.playlist_mode == "sequential":
             results = [process_one(**payload(entry)) for entry in entries]
@@ -324,7 +333,9 @@ def run(args):
     return process_one(args.url, args.instruction, args.workflow, args.engine,
                        args.docs, args.use_prompt_master, args.target, args.step,
                        args.force, library, args.playlist_mode, getattr(args, "deep", False),
-                       getattr(args, "output_type", "auto"))
+                       getattr(args, "output_type", "auto"),
+                       group=getattr(args, "group", None),
+                       group_kind=getattr(args, "group_kind", None))
 
 
 def main():
@@ -336,6 +347,10 @@ def main():
     ap.add_argument("--docs", nargs="*", default=[])
     ap.add_argument("--use-prompt-master", action="store_true")
     ap.add_argument("--target", default="AI agent")
+    ap.add_argument("--group", default="",
+                    help="topic group for this run; documents and items share it")
+    ap.add_argument("--group-kind", default="",
+                    choices=("", *G.KINDS))
     ap.add_argument("--output-type", choices=("auto", *DB.OUTPUT_TYPES), default="auto")
     ap.add_argument("--step", choices=["all", "transcribe", "documents", "prompt"], default="all")
     ap.add_argument("--playlist-mode", choices=["parallel", "sequential"], default="parallel")
@@ -350,7 +365,7 @@ def main():
     except KeyboardInterrupt:
         item = CURRENT.get("item")
         if item:
-            V.set_state(item, "failed", stage="cancelled", error="stopped by user", retryable=True)
+            V.set_state(item, "cancelled", stage="cancelled", error="stopped by user", retryable=True)
         result = {"ok": False, "cancelled": True, "slug": item.name if item else None}
     except Exception as exc:
         item = CURRENT.get("item")

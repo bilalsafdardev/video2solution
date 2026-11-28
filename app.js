@@ -18,6 +18,7 @@ function requestDialog(dialog) {
 
 const actions = {
   openDrawer(name) {
+    S.drawerTrigger = document.activeElement
     S.drawer = name
     notify()
   },
@@ -29,6 +30,8 @@ const actions = {
     S.drawer = null
     S.current = null
     S.currentDoc = null
+    S.leafOpen = false
+    S.leafText = ''
     S.reader = {title:'Reader', kind:'Select an item', text:'Select an item from the library.', files:[]}
     notify()
   },
@@ -57,6 +60,30 @@ const actions = {
   },
   confirm(dialog) {
     return requestDialog(dialog)
+  },
+  async toggleLeaf() {
+    if (S.leafOpen) { S.leafOpen = false; notify(); return }
+    if (!S.current || S.currentDoc) return
+    try {
+      const result = await api('/api/transcript?slug=' + encodeURIComponent(S.current))
+      let text = result.ok ? result.text : ''
+      if (!text) {
+        // Workflow B items have no transcript: show the instruction and attached sources.
+        const info = await api('/api/item?slug=' + encodeURIComponent(S.current))
+        if (info.ok) {
+          const names = (info.files || []).map(f => typeof f === 'string'
+            ? f : (f.name || f.path || '')).filter(Boolean)
+          text = ['Source material — Workflow B', '', 'Instruction:',
+            info.instruction || '(none)', '', 'Attached files:',
+            ...names.map(name => '- ' + name)].join('\n')
+        }
+      }
+      S.leafText = text
+      S.leafOpen = true
+    } catch (error) {
+      say('Could not load the source leaf: ' + error.message, 'err')
+    }
+    notify()
   },
   async show(tab='output') {
     if (!S.current) {
@@ -89,13 +116,17 @@ const actions = {
     S.currentDoc = null
     S.current = slug
     S.activeTab = 'output'
+    S.leafOpen = false
+    S.leafText = ''
     const item = S.items.find(row => row.slug === slug) || {}
     const kind = [item.output_type, item.workflow && `workflow ${item.workflow}`, item.stage]
-      .filter(Boolean).join(' · ')
+      .filter(Boolean).join(', ')
     S.reader = {
       title:item.title || slug, kind:kind || 'Item', outputType:item.output_type || 'Deliverable',
       text:'Loading…', files:[],
+      zip:'/api/files.zip?slug=' + encodeURIComponent(slug),
     }
+    S.drawerTrigger = document.activeElement
     S.drawer = 'reader'
     notify()
     await actions.show('output')
@@ -106,8 +137,10 @@ const actions = {
     S.current = id
     S.currentDoc = id
     S.activeTab = 'output'
+    S.leafOpen = false
     S.reader = {title:document.name, kind:document.type, outputType:'Document',
                 text:'Loading…', files:[]}
+    S.drawerTrigger = document.activeElement
     S.drawer = 'reader'
     notify()
     await actions.show('output')
@@ -127,6 +160,75 @@ const actions = {
       }
     } catch (error) {
       say('Error: ' + error.message, 'err')
+    }
+  },
+  async showGroupFiles(group) {
+    const docs = S.docs.filter(d => (d.topic || '') === group)
+    S.current = null
+    S.currentDoc = null
+    S.activeTab = 'files'
+    S.reader = {
+      title: group, kind: 'Document group',
+      files: docs.map(d => ({name:d.name, bytes:d.bytes,
+                             path:d.path, docId:d.id})),
+      zip: '/api/documents.zip?group=' + encodeURIComponent(group),
+    }
+    S.drawerTrigger = document.activeElement
+    S.drawer = 'reader'
+    notify()
+  },
+  async rename(kind, id, currentTitle) {
+    const title = await requestDialog({
+      type:'prompt', title:'Rename', message:'Enter a custom name',
+      value:currentTitle || '', confirmLabel:'Save name',
+    })
+    if (!title) return
+    try {
+      const result = await post('/api/rename', {kind, id, title})
+      say(result.ok ? 'Name saved.' : ('Rename failed: ' + result.error),
+          result.ok ? 'ok' : 'err')
+      if (result.ok) {
+        await load()
+        if (kind === 'item' && S.current === id) await actions.select(id)
+      }
+    } catch (error) {
+      say('Rename failed: ' + error.message, 'err')
+    }
+  },
+  async newGroup(kind='documents') {
+    const name = await requestDialog({
+      type:'prompt', title:'New topic group', message:'Group name',
+      value:'', confirmLabel:'Create group',
+    })
+    if (name) await actions.createGroup(name, kind)
+  },
+  async createGroup(name, kind) {
+    if (!name) return
+    try {
+      const result = await post('/api/groups', {name, kind:kind || 'documents'})
+      say(result.ok ? `Group "${result.group.name}" created.` : 'Group failed: ' + result.error,
+          result.ok ? 'ok' : 'err')
+      if (result.ok) await load()
+    } catch (error) {
+      say('Group failed: ' + error.message, 'err')
+    }
+  },
+  async deleteGroup(id) {
+    const group = S.groups.find(row => row.id === id)
+    if (!group) return
+    const confirmed = await requestDialog({
+      type:'confirm', title:'Delete group',
+      message:`Delete "${group.name}"? Items and documents stay in the library; only the group is removed.`,
+      danger:true, confirmLabel:'Delete group',
+    })
+    if (!confirmed) return
+    try {
+      const result = await api('/api/groups/' + encodeURIComponent(id), {method:'DELETE'})
+      say(result.ok ? `Group "${group.name}" deleted.` : 'Delete failed: ' + result.error,
+          result.ok ? 'ok' : 'err')
+      if (result.ok) await load()
+    } catch (error) {
+      say('Delete failed: ' + error.message, 'err')
     }
   },
   hide(slug) {
@@ -213,13 +315,14 @@ const actions = {
 
 load = async function loadData() {
   try {
-    const [library, documents, badges] = await Promise.all([
-      api('/api/library'), api('/api/documents'), api('/api/badges'),
+    const [library, documents, badges, groups] = await Promise.all([
+      api('/api/library'), api('/api/documents'), api('/api/badges'), api('/api/groups'),
     ])
     if (library.ok === false) throw new Error(library.error || 'Library refresh failed')
     if (documents.ok === false) throw new Error(documents.error || 'Document refresh failed')
     S.items = library.items || []
     S.docs = documents.documents || []
+    S.groups = groups.groups || []
     S.badges = badges
     notify()
   } catch (error) {

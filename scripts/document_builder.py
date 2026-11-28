@@ -107,18 +107,33 @@ def _cap(text, limit=MAX_SOURCE_CHARS):
     return kept + f"\n… [source truncated: {omitted} chars omitted]"
 
 
-def _brief(extraction, limit=SOURCE_BRIEF_CHARS):
-    """Compact, section-preserving brief for the model; provenance stays intact."""
+def _brief(extraction, limit=SOURCE_BRIEF_CHARS, instruction=""):
+    """Compact, section-preserving brief for the model; provenance stays intact.
+
+    When an instruction is supplied, bullets are ranked by keyword relevance so the
+    most useful facts survive the per-section cap; the count of omitted rows is
+    reported in the brief instead of being silently dropped.
+    """
     sections = _parse_extraction(extraction)
+    wanted = set(re.findall(
+        r"[a-z0-9]+", str(instruction or "").lower())) - _EVIDENCE_STOPWORDS
     lines = []
+    omitted = 0
     for name, rows in sections.items():
-        keep = rows[:BRIEF_BULLETS_PER_SECTION]
+        if wanted:
+            ranked = sorted(enumerate(rows),
+                            key=lambda pair: (-_relevance_score(pair[1], wanted), pair[0]))
+            keep = [row for _, row in ranked[:BRIEF_BULLETS_PER_SECTION]]
+        else:
+            keep = rows[:BRIEF_BULLETS_PER_SECTION]
         if not keep:
+            omitted += len(rows)
             continue
         lines.append(f"### {name}")
         lines.extend(f"- {r}" for r in keep)
-        if len(rows) > len(keep):
-            lines.append(f"- … [{len(rows) - len(keep)} more in source]")
+        omitted += max(0, len(rows) - len(keep))
+    if omitted:
+        lines.append(f"- … [{omitted} evidence omitted from the source brief]")
     return _cap("\n".join(lines), limit)
 
 
@@ -138,7 +153,22 @@ def _sources_for(item, docs):
     return transcript, pairs
 
 
+def _custom_title(item):
+    path = Path(item) / "status.json"
+    if path.is_file():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if data.get("custom_title") and data.get("title"):
+                return str(data["title"])
+        except (OSError, ValueError):
+            pass
+    return ""
+
+
 def _item_title(item):
+    custom = _custom_title(item)
+    if custom:
+        return custom
     meta = Path(item) / "meta.json"
     if meta.is_file():
         try:
@@ -224,6 +254,63 @@ def _user_prompt(instruction, intent, brief, workflow):
     return "\n\n".join(parts)
 
 
+_EVIDENCE_STOPWORDS = frozenset(
+    "a an and are as at be by for from in into is it of on or that the this to using use with".split())
+
+
+def _relevance_score(line, wanted):
+    words = set(re.findall(r"[a-z0-9]+", str(line).lower())) - _EVIDENCE_STOPWORDS
+    return len(words & wanted)
+
+
+def _fit_request(instruction, intent, brief, workflow, system, reserve, budget, repair_note=""):
+    """Fit system + prompt + output reserve into the budget by dropping weak evidence.
+
+    Section headers and citation-bearing bullets are kept first; the least relevant
+    bullets are removed until the whole request fits with headroom. An explicit note
+    records how much evidence was omitted instead of silently discarding it.
+    """
+    wanted = set(re.findall(
+        r"[a-z0-9]+", f"{instruction} {intent} {workflow}".lower())) - _EVIDENCE_STOPWORDS
+    entries = []
+    for line in str(brief or "").splitlines():
+        bullet = line.startswith("- ") and "evidence omitted" not in line.lower()
+        entries.append([bullet, line, _relevance_score(line, wanted) if bullet else -1])
+    headroom = getattr(ai_client, "BUDGET_HEADROOM", 128)
+    suffix = "\n\nQUALITY REPAIR: " + repair_note if repair_note else ""
+
+    def render():
+        body = "\n".join(row[1] for row in entries)
+        if omitted[0]:
+            body += f"\n- … [{omitted[0]} evidence omitted to fit the request budget]"
+        return _user_prompt(instruction, intent, body, workflow) + suffix
+
+    omitted = [0]
+    while True:
+        prompt = render()
+        input_tokens = ai_client.request_budget(prompt, system, reserve)["input_tokens"]
+        if input_tokens + reserve + headroom <= budget:
+            return prompt, reserve, {"omitted": omitted[0], "input_tokens": input_tokens}
+        candidates = [i for i, row in enumerate(entries) if row[0]]
+        if not candidates:
+            break
+        drop = min(candidates, key=lambda i: (entries[i][2], -i))
+        entries.pop(drop)
+        omitted[0] += 1
+    room = budget - input_tokens - headroom
+    reserve = max(getattr(ai_client, "MIN_OUTPUT_RESERVE", 128),
+                  min(reserve, room))
+    prompt = render()
+    input_tokens = ai_client.request_budget(prompt, system, reserve)["input_tokens"]
+    if input_tokens + reserve + headroom <= budget:
+        return prompt, reserve, {"omitted": omitted[0], "input_tokens": input_tokens}
+    raise ai_client.AIError(
+        f"request too large: input estimate ({input_tokens} tokens) + output reserve "
+        f"({reserve} tokens) + headroom ({headroom}) exceeds configured budget "
+        f"({budget}); compress the request or raise V2S_TPM_BUDGET",
+        retryable=False)
+
+
 def _error_note(exc):
     reason = " ".join(str(exc).split())
     return (reason[:200] + "…") if len(reason) > 200 else reason
@@ -262,19 +349,19 @@ def _output_title(text, fallback):
     return match.group(1).strip() if match else fallback
 
 
-def _has_verbatim_source_phrase(output, transcript, pairs):
-    """Detect long copied phrases, excluding exact code and citation labels."""
+def _copied_phrases(output, transcript, pairs, limit=3):
+    """Return up to `limit` distinct source spans of COPY_NGRAM_WORDS words copied verbatim."""
     body = re.sub(r"```.*?```|`[^`]*`", " ", str(output or ""), flags=re.S)
     out_words = re.findall(r"[a-z0-9]+(?:['’-][a-z0-9]+)*", body.lower())
     width = COPY_NGRAM_WORDS
     if len(out_words) < width:
-        return False
-    output_phrases = {
+        return []
+    out_phrases = {
         tuple(out_words[index:index + width])
         for index in range(len(out_words) - width + 1)
     }
-    source_texts = [transcript, *(text for _, text in pairs)]
-    for source in source_texts:
+    found = []
+    for source in [transcript, *(text for _, text in pairs)]:
         lines = []
         for line in str(source or "").splitlines():
             if X.TRANSCRIPT_METADATA.search(line):
@@ -285,10 +372,20 @@ def _has_verbatim_source_phrase(output, transcript, pairs):
         words = re.findall(
             r"[a-z0-9]+(?:['’-][a-z0-9]+)*", " ".join(lines).lower()
         )
-        if any(tuple(words[index:index + width]) in output_phrases
-               for index in range(len(words) - width + 1)):
-            return True
-    return False
+        for index in range(len(words) - width + 1):
+            gram = tuple(words[index:index + width])
+            if gram in out_phrases:
+                phrase = " ".join(gram)
+                if phrase not in found:
+                    found.append(phrase)
+                    if len(found) >= limit:
+                        return found
+    return found
+
+
+def _has_verbatim_source_phrase(output, transcript, pairs):
+    """Detect long copied phrases, excluding exact code and citation labels."""
+    return bool(_copied_phrases(output, transcript, pairs, limit=1))
 
 
 def is_complete(text, output_type=None):
@@ -476,26 +573,34 @@ def build_meta(item, instruction, docs, target, workflow, allow_ai=True, deep=Fa
         brief = CX.brief_from_chunks(chunk_texts, result["chunks_meta"])
     else:
         extraction = X.extract_intent(transcript, pairs, instruction, target, workflow)
-        brief = _brief(extraction)
+        brief = _brief(extraction, instruction=instruction)
+    evidence_omitted = 0
     if allow_ai:
-        prompt = _user_prompt(instruction, intent, brief, workflow)
         system = _system(intent, target, instruction)
-        max_tokens = MAX_OUTPUT_TOKENS
+        budget = getattr(ai_client, "TPM_BUDGET", 6000)
         repair_note = ""
+        desired_reserve = MAX_OUTPUT_TOKENS
         doc = None
+        evidence_omitted = 0
         for attempt in range(2):
-            final_prompt = prompt
-            if repair_note:
-                final_prompt += "\n\nQUALITY REPAIR: " + repair_note
+            prompt, reserve, fit = _fit_request(
+                instruction, intent, brief, workflow, system,
+                desired_reserve, budget, repair_note)
+            evidence_omitted = max(evidence_omitted, fit["omitted"])
             try:
-                text = ai_client.complete(final_prompt, system=system, max_tokens=max_tokens)
+                text = ai_client.complete(prompt, system=system, max_tokens=reserve)
                 doc = _normalize(text)
             except ai_client.AIError as exc:
                 if getattr(exc, "retryable", False):
                     raise
                 if getattr(exc, "truncated", False) and attempt == 0:
-                    max_tokens = MAX_OUTPUT_TOKENS * 2
-                    repair_note = "The previous response hit its output limit. Return a concise, complete document."
+                    # A bigger cap is used only when the remaining budget allows it.
+                    room = (budget - fit["input_tokens"]
+                            - getattr(ai_client, "BUDGET_HEADROOM", 128))
+                    bigger = min(MAX_OUTPUT_TOKENS * 2, room)
+                    desired_reserve = bigger if bigger > reserve else reserve
+                    repair_note = ("The previous response hit its output limit. "
+                                   "Return a concise, complete document.")
                     continue
                 raise RuntimeError(f"AI deliverable generation failed: {_error_note(exc)}") from exc
             doc = _strip_output_timestamps(doc)
@@ -505,17 +610,24 @@ def build_meta(item, instruction, docs, target, workflow, allow_ai=True, deep=Fa
             issues = []
             if not is_complete(document, intent):
                 issues.append("the required headings or format contract are incomplete")
-            if _has_verbatim_source_phrase(doc, transcript, pairs):
+            copied = _copied_phrases(doc, transcript, pairs)
+            if copied:
                 issues.append(
                     f"the draft copies a source phrase of {COPY_NGRAM_WORDS} or more words"
                 )
             if not issues:
                 break
             if attempt == 0:
+                specific = ""
+                if copied:
+                    quoted = "; ".join(f'"{phrase}"' for phrase in copied)
+                    specific = (f" Do not reuse these copied source spans: {quoted}."
+                                " Paraphrase the facts while keeping the same meaning.")
                 repair_note = (
                     "Rewrite the document so it meets the format contract and uses original "
-                    "English wording. " + "; ".join(issues) + ". Keep source-line citations "
-                    "and do not add timestamps."
+                    "English wording. Never reuse more than 8 consecutive words from any "
+                    "source." + specific + " " + "; ".join(issues) +
+                    ". Keep source-line citations and do not add timestamps."
                 )
                 doc = None
                 continue
@@ -529,13 +641,19 @@ def build_meta(item, instruction, docs, target, workflow, allow_ai=True, deep=Fa
         doc = build_rule_based(item, instruction, docs, target, workflow, intent, extraction)
         doc = _strip_output_timestamps(doc)
         engine = "rule"
+    custom = _custom_title(item)
+    if custom:
+        # A saved custom name is the user's decision: it wins over any generated H1.
+        title = custom
+        doc = re.sub(r"(?m)^# .*$", "# " + custom, doc, count=1)
     document = _strip_output_timestamps(
         _front_matter(_output_title(doc, title), intent, target, workflow, sources) + doc
     )
     if not is_complete(document, intent):
         raise RuntimeError("deliverable failed the completion check")
     meta = {"intent": intent, "output_type": intent, "engine": engine, "title": title,
-            "extraction_engine": "chunked" if chunked else "flat"}
+            "extraction_engine": "chunked" if chunked else "flat",
+            "evidence_omitted": evidence_omitted if allow_ai else 0}
     if chunk_stats:
         meta["chunks"] = chunk_stats
     return document, meta

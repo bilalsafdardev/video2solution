@@ -5,6 +5,117 @@ This is the durable change record for the single project at
 Earlier entries (2026-11-21) were recovered from the session build record; the
 2026-11-22 entries were made directly in this workspace.
 
+## 2026-11-28 — One document library
+
+- Removed the separate top "Document Library" panel that duplicated documents shown
+  again under the grouped Documents section.
+- Uploaded documents now live only inside the Documents group: type filters, topic
+  subgroups with Files/actions, and loose documents. The group count now includes both
+  workflow-B items and uploaded documents.
+- Verified in the live preview at port 8765: the duplicate heading is gone and Documents
+  shows one list with count 5. 193 tests OK; Hallmark gate clean.
+
+## 2026-11-28 — Independent audit execution
+
+- Four fresh-context reviewers audited the live app in a browser at port 8765 (design,
+  architecture, UX, a11y/performance); their findings were merged into
+  `docs/superpowers/specs/2026-11-28-independent-audit-plan.md`.
+- Overlays now read as overlays: translucent plum scrim, lifted panel shadow, stronger
+  panel edge; failed badges use a dashed outline; selected tags stay legible.
+- Header is a fixed 64px single-line bar with a mobile overflow menu; buttons have 40px
+  targets; empty groups have a compact "None yet / Add a run" row; labels are plain
+  ("Badge legend", "New topic group").
+- Workflow B hides A-only controls, validates with a workflow-aware message, and focuses
+  the missing field; drawer focus returns to the trigger and background scroll is locked.
+- Fixed group rename for ungrouped topics and old names (aliases), download names after
+  rename, Workflow B source-leaf fallback, SIGTERM cancelled state, structured AI error
+  codes, shared/local limiter commit order, and daily waits until local midnight.
+- Verified: 193 tests OK, Hallmark gate 0 FAIL / 0 REFLEX / 0 WARN, browser DOM checks at
+  1440x900 and 390x844 confirmed no horizontal overflow, 64px header, 40px targets,
+  drawer scrim/shadow/focus lock, and Workflow B state. No commit made.
+
+## 2026-11-28 — Plum and rose palette
+
+- Replaced the light acetate palette with a darker system using only the five supplied hex
+  values: `#450920`, `#a53860`, `#da627d`, `#ffa5ab`, `#f9dbbd`.
+- Mapped plum to shell and surfaces, rose to raised panels and the source leaf, pink to
+  borders and active states, blush to primary actions and links, and cream to all text.
+- Updated `DESIGN.md`, `.impeccable/design.json`, the surface brief, `index.html`
+  theme-colour, and the token tests. Status badges and hover states use contrast-checked
+  pairings from the same five colours.
+- Verified: 188 tests OK, Hallmark gate 0 FAIL / 0 REFLEX / 0 WARN, browser computed styles
+  show only the five colours, `impeccable first-viewport` ok at 1440x900 and 390x844.
+
+## 2026-11-28 — Independent audits and fixes
+
+- Four fresh-context subagent audits ran on the app: functional acceptance, visual/Hallmark,
+  code reuse/quality, and architecture/verification. Three completed in the first pass; the
+  timed-out code audit was rerun narrow and completed.
+- Fixed from their evidence: item Files tab now shows **Download all (.zip)**; group rename
+  cascades to documents and items; New run is visually primary; empty groups no longer push
+  real rows below the fold; Source leaf skips YAML frontmatter and opens on transcript lines;
+  metadata no longer uses status colour; subtle text meets contrast; sticky group heads no
+  longer pretend to pin.
+- A saved custom title now wins in the generated deliverable, not just the library row.
+- Reviewer cleanups: removed dead `docGroup` state, used one atomic writer, one slugify,
+  and one group-kind vocabulary instead of four copies.
+- Verified: 188 tests OK, JS syntax OK, compileall OK, Hallmark 0 FAIL / 0 REFLEX,
+  browser DOM checks green on the previously failing facts.
+
+## 2026-11-28 — Acetate Manual redesign
+
+- Replaced the field-guide visual system with the Acetate Manual direction chosen in a
+  Hallmark/Impeccable direction round: divider-board shell, milk working paper, oxide
+  index colour, hairline ruled rows, sentence-case labels and instant focus rings.
+- Added the **Source leaf** in the reader: one button opens real timestamped transcript
+  lines over the deliverable. No new backend or invented evidence.
+- Hallmark static gate went from 36 FAIL / 25 REFLEX to 0 FAIL / 0 REFLEX. The one WARN
+  is in `tests/visual-badge-tag.html`, a test fixture, not a shipped page.
+- Rewrote `DESIGN.md` and `.impeccable/design.json` for the shipped system, updated the
+  surface-brief direction contract and logged the redesign in `.hallmark/log.json`.
+- Verified: 186 tests OK, `impeccable first-viewport` ok at 1440x900 and 390x844,
+  browser checks confirmed the palette, pointer cursors and a working Source leaf.
+  Hallmark's render tier could not run (no puppeteer-core), so its screenshots are not
+  claimed; browser captures were used instead. The finish reviewer had to run inline
+  because the CLI has no OpenRouter key.
+
+## 2026-11-28 — Library UX: downloads, groups and custom titles
+
+- Files tab now downloads each artifact (`Content-Disposition: attachment`), with a
+  per-file Download button and a **Download all (.zip)** action for items and topics.
+- Added topic groups (`data/groups.json`) shared by items and documents. Workflow B
+  documents get a real title, a group field, and appear under Documents or their
+  group's category instead of being misclassified as Videos.
+- Document Library groups files by topic with one Files section per group; each
+  document, playlist, item and group has a Rename action saved to its own store.
+- Intake offers a group picker (existing or new, with target category).
+- Pointer cursor on all pointable controls; the library scrollbar is contained in
+  the list panel with symmetric 10px leading edges.
+- Verified: 186 unit tests OK, compileall clean, live browser at 1440/375px showed
+  no horizontal overflow, pointer cursors active, Files downloads and zip endpoint working.
+
+## 2026-11-28 — Provider-limit hardening
+
+- Verified live Groq docs: 25 MB free-tier audio upload, `whisper-large-v3-turbo`
+  has no translation support, and limits are organization-wide (RPM/RPD/TPM/TPD/ASH/ASD,
+  sometimes separate ITPM/OTPM). Lowered the audio chunk cap from 24 MiB to 23 MiB.
+- Prompt fitting now compresses the evidence brief by relevance until the full
+  request fits with headroom; the output reserve shrinks to the remaining budget,
+  truncation retries obey that budget, and rejections name input and reserve separately.
+- Evidence selection is relevance-ranked and reports omitted facts; long translations
+  are chunked, persisted under `translations/`, and resumed instead of hitting a
+  60,000-character cutoff.
+- Added a file-locked cross-process limiter (`scripts/rate_limit.py`) for text and
+  audio quotas with shared `Retry-After` cooldowns; Groq and OpenRouter budget
+  checks are now provider-independent.
+- Timeouts name the failing stage. Added 16 regression tests (175 total pass),
+  updated the manual and `.env.example`, and smoke-tested the running server.
+- Follow-up on the deliverable-only rerun failure: the single allowed quality
+  rewrite now names the exact 9-word spans copied from source and states the
+  "no more than 8 consecutive source words" rule; the detector returns those
+  spans instead of only a boolean. Repair attempts stay at one bounded rewrite,
+  budget-fitted. 176 tests pass.
+
 ## 2026-11-27 — English synthesis and output quality
 
 - Made English mandatory: native-language transcript translation failures stop

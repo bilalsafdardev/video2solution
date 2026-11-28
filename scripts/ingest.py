@@ -19,6 +19,7 @@ Usage: ingest.py URL [--library P] [--engine auto|captions|groq|groq-translate|l
 Prints one JSON result on stdout.
 """
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -37,6 +38,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import vslib as V
 import ai_client
+import rate_limit
 
 GROQ_BASE = "https://api.groq.com/openai/v1/audio"
 GROQ_TRANSCRIPTION_MODEL = os.environ.get(
@@ -48,14 +50,16 @@ LANG_MAP = {"english": "en", "urdu": "ur", "hindi": "hi", "arabic": "ar", "spani
             "japanese": "ja", "korean": "ko", "turkish": "tr", "italian": "it", "dutch": "nl",
             "polish": "pl", "indonesian": "id", "vietnamese": "vi", "thai": "th", "persian": "fa",
             "bengali": "bn", "tamil": "ta", "telugu": "te", "marathi": "mr", "punjabi": "pa"}
-MAX_CHUNK_BYTES = 24 * 1024 * 1024       # stay under the 25MB free-tier cap
+# Groq documents 25,000,000 bytes on the free tier. 24 MiB is 25,165,824 bytes,
+# so it can exceed the decimal cap; 23 MiB (24,117,248) stays safely below it.
+MAX_CHUNK_BYTES = 23 * 1024 * 1024
 MIN_GROQ_GAP = max(0.0, float(os.environ.get("V2S_GROQ_MIN_GAP", "3.5")))
 _GROQ_LOCK = threading.Lock()
 _LAST_GROQ = [0.0]
 ATTACH_MAX_FILES = 20
 ATTACH_MAX_BYTES = 50 * 1024 * 1024
 TRANS_CHUNK = 8000                          # upper character cap; token budget may split earlier
-TRANS_MAX_CHARS = 60000                     # past this, keep the source language + say so
+TRANS_DIR = "translations"                 # per-item resume progress for long translations
 TRANS_GAP = max(0.0, float(os.environ.get("V2S_TRANSLATION_GAP", "1.0")))
 
 
@@ -71,8 +75,34 @@ def normalize_lang(value):
     return LANG_MAP.get(code, code)
 
 
+def _stage_for(cmd):
+    parts = [str(x) for x in (cmd or [])]
+    exe = Path(parts[0]).name if parts else "command"
+    if exe.startswith("yt-dlp"):
+        if "--flat-playlist" in parts:
+            return "playlist enumeration"
+        if "--write-subs" in parts or "--write-auto-subs" in parts:
+            return "caption download"
+        if "-J" in parts:
+            return "metadata fetch"
+        return "audio download"
+    if exe.startswith("ffprobe"):
+        return "audio probe"
+    if exe.startswith("ffmpeg"):
+        return "audio conversion"
+    if exe.startswith("voxtype"):
+        return "offline transcription"
+    if exe.startswith("markitdown"):
+        return "document conversion"
+    return exe
+
+
 def run(cmd, timeout=120):
-    p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        raise IngestError(
+            f"{_stage_for(cmd)} timed out after {timeout}s", retryable=True) from exc
     return p.returncode, p.stdout, p.stderr
 
 
@@ -251,58 +281,120 @@ def _ai_translate(text):
         raise IngestError(f"translation failed: {exc}", retryable=True)
 
 
-def translate_lines(lines, src_lang, engine_prefix="captions"):
+def _translation_units(lines):
+    """Split oversized source lines on word boundaries so any line can be chunked."""
+    units = []
+    for off, text in lines:
+        text = str(text or "")
+        if len(text) <= TRANS_CHUNK:
+            units.append((off, text))
+            continue
+        buf = ""
+        for word in text.split():
+            if buf and len(buf) + len(word) + 1 > TRANS_CHUNK:
+                units.append((off, buf))
+                buf = word
+            else:
+                buf = f"{buf} {word}".strip()
+        if buf:
+            units.append((off, buf))
+    return units
+
+
+def _translation_chunks(units):
+    """Group units into calls that fit the account's token budget."""
+    chunks, cur, n = [], [], 0
+    for i, (off, text) in enumerate(units):
+        row = (i, off, text)
+        candidate = cur + [row]
+        marked = "\n".join(f"[[{idx}]]{t}" for idx, _, t in candidate)
+        inp, reserve = _translation_token_limits(marked)
+        too_large = inp + reserve > ai_client.TPM_BUDGET
+        over_chunk = n + len(text) + 1 > TRANS_CHUNK
+        if cur and (too_large or over_chunk):
+            chunks.append(cur)
+            cur, n = [row], len(text) + 1
+        else:
+            cur, n = candidate, n + len(text) + 1
+        marked = "\n".join(f"[[{idx}]]{t}" for idx, _, t in cur)
+        inp, reserve = _translation_token_limits(marked)
+        if inp + reserve > ai_client.TPM_BUDGET and len(cur) > 1:
+            chunks.append(cur[:-1])
+            row = cur[-1]
+            cur, n = [row], len(row[2]) + 1
+    if cur:
+        chunks.append(cur)
+    return chunks
+
+
+def _translation_sig(lines, src_lang, engine_prefix="captions"):
+    raw = json.dumps([src_lang, engine_prefix, lines], ensure_ascii=False, sort_keys=True)
+    return hashlib.sha1(raw.encode("utf-8")).hexdigest()
+
+
+def _translation_progress_path(item, src_lang, engine_prefix):
+    safe = re.sub(r"[^A-Za-z0-9_.-]", "_", f"{engine_prefix}-{src_lang}")
+    return Path(item) / TRANS_DIR / f"{safe}.json"
+
+
+def _translation_pieces(text):
+    pieces = {}
+    for m in re.finditer(r"\[\[(\d+)\]\]\s*(.*?)(?=\[\[\d+\]\]|\Z)", text, re.S):
+        pieces[int(m.group(1))] = m.group(2).strip()
+    return pieces
+
+
+def translate_lines(lines, src_lang, engine_prefix="captions", item=None):
     """Translate [(offset, text), ...] to English, keeping offsets and line count.
 
     Lines are numbered [[0]], [[1]] ... before the call and matched back afterwards,
     so a model that reflows a paragraph cannot shift timestamps onto other text.
+    Any length is accepted: the transcript is chunked to fit the token budget and
+    progress is persisted under the item so an interrupted run resumes instead of
+    re-sending completed chunks.
     """
-    total = sum(len(t) for _, t in lines)
-    if total > TRANS_MAX_CHARS:
-        raise IngestError(
-            f"translation skipped: {total} chars exceeds the {TRANS_MAX_CHARS} cap",
-            retryable=False)
-    chunks, cur, n = [], [], 0
-    for i, (off, t) in enumerate(lines):
-        row = (i, off, t)
-        candidate = cur + [row]
-        marked = "\n".join(f"[[{idx}]]{line}" for idx, _, line in candidate)
-        input_tokens, max_tokens = _translation_token_limits(marked)
-        too_large = input_tokens + max_tokens > ai_client.TPM_BUDGET
-        over_chunk = n + len(t) + 1 > TRANS_CHUNK
-        if cur and (too_large or over_chunk):
-            chunks.append(cur)
-            cur, n = [row], len(t) + 1
-            marked = f"[[{i}]]{t}"
-            input_tokens, max_tokens = _translation_token_limits(marked)
-            too_large = input_tokens + max_tokens > ai_client.TPM_BUDGET
-        else:
-            cur, n = candidate, n + len(t) + 1
-        if too_large:
-            raise IngestError(
-                f"translation chunk estimate ({input_tokens + max_tokens} tokens) exceeds "
-                f"configured TPM_BUDGET ({ai_client.TPM_BUDGET}); reduce the input or "
-                "adjust the account-specific budget",
-                retryable=False)
-    if cur:
-        chunks.append(cur)
+    units = _translation_units(lines)
+    chunks = _translation_chunks(units)
+    sig = _translation_sig(lines, src_lang, engine_prefix)
+    manifest = {"sig": sig, "src": src_lang, "engine": engine_prefix, "translations": {}}
+    path = _translation_progress_path(item, src_lang, engine_prefix) if item else None
+    if path and path.is_file():
+        try:
+            saved = json.loads(path.read_text(encoding="utf-8"))
+            if saved.get("sig") == sig and isinstance(saved.get("translations"), dict):
+                manifest["translations"] = saved["translations"]
+        except (ValueError, OSError):
+            pass
+    translated = manifest["translations"]
     out = []
     for ci, ch in enumerate(chunks):
-        marked = "\n".join(f"[[{i}]]{t}" for i, _, t in ch)
-        started = time.perf_counter()
-        eng = _ai_translate(marked)
-        progress(f"Translation chunk {ci + 1}/{len(chunks)} returned in {time.perf_counter() - started:.1f}s")
-        pieces = {}
-        for m in re.finditer(r"\[\[(\d+)\]\]\s*(.*?)(?=\[\[\d+\]\]|\Z)", eng, re.S):
-            pieces[int(m.group(1))] = m.group(2).strip()
-        missing = [i for i, _, _ in ch if not pieces.get(i)]
+        missing = [i for i, _, _ in ch if not translated.get(str(i))]
         if missing:
-            raise IngestError(
-                f"translation lost {len(missing)} of {len(ch)} lines", retryable=True)
+            marked = "\n".join(f"[[{i}]]{t}" for i, _, t in ch) + "\n"
+            input_tokens, max_tokens = _translation_token_limits(marked)
+            if input_tokens + max_tokens > ai_client.TPM_BUDGET:
+                raise IngestError(
+                    f"translation chunk estimate ({input_tokens + max_tokens} tokens) exceeds "
+                    f"configured TPM_BUDGET ({ai_client.TPM_BUDGET}); reduce the input or "
+                    "adjust the account-specific budget",
+                    retryable=False)
+            started = time.perf_counter()
+            eng = _ai_translate(marked)
+            progress(f"Translation chunk {ci + 1}/{len(chunks)} returned in {time.perf_counter() - started:.1f}s")
+            pieces = _translation_pieces(eng)
+            lost = [i for i, _, _ in ch if not pieces.get(i)]
+            if lost:
+                raise IngestError(
+                    f"translation lost {len(lost)} of {len(ch)} lines", retryable=True)
+            translated.update({str(i): pieces[i] for i, _, _ in ch})
+            if path:
+                V.atomic_json_write(path, {**manifest, "complete": False})
         for i, off, _ in ch:
-            out.append((off, pieces[i]))
+            out.append((off, translated[str(i)]))
         if ci < len(chunks) - 1:
-            time.sleep(TRANS_GAP)                   # stay inside the free-tier RPM budget
+            time.sleep(TRANS_GAP)                   # stay inside the provider RPM budget
+    if path:
+        V.atomic_json_write(path, {**manifest, "complete": True})
     ok, why = quality_gate(out)
     if not ok:
         raise IngestError(f"translated transcript failed gate: {why}", retryable=True)
@@ -375,6 +467,15 @@ def groq_post(endpoint, audio_path, key):
         if gap < MIN_GROQ_GAP:
             time.sleep(MIN_GROQ_GAP - gap)
         _LAST_GROQ[0] = time.monotonic()
+    # 16 kHz mono AAC at 32 kb/s: a size-based estimate avoids an extra ffprobe call.
+    seconds = int(math.ceil(max(0.0, audio_path.stat().st_size * 8 / 32000.0)))
+    limits = ai_client.GROQ_AUDIO_LIMITS
+    try:
+        rate_limit.reserve(
+            kind="groq_audio", seconds=seconds, rpm=limits["rpm"], rpd=limits["rpd"],
+            ash=limits["ash"], asd=limits["asd"])
+    except rate_limit.RateLimitError as exc:
+        raise IngestError(f"audio rate limit: {exc}", retryable=True) from exc
     boundary = uuid.uuid4().hex
     model = GROQ_TRANSLATION_MODEL if endpoint == "translations" else GROQ_TRANSCRIPTION_MODEL
     fields = [("model", model), ("response_format", "verbose_json"),
@@ -400,6 +501,7 @@ def groq_post(endpoint, audio_path, key):
         detail = e.read().decode(errors="replace")[:200]
         e.close()
         if e.code == 429:
+            rate_limit.note_rate_limit("groq_audio", e.headers.get("Retry-After") if e.headers else None)
             retry_after = e.headers.get("Retry-After") if e.headers else None
             hint = f"; Retry-After: {retry_after}" if retry_after else ""
             raise IngestError(f"Groq rate limit (429){hint}: {detail}", retryable=True)
@@ -582,7 +684,7 @@ def ingest_single(url, library, engine="auto", instructions="", force=False, att
                     if lang != "en":
                         src = lang
                         try:
-                            lines, lang, kind = translate_lines(lines, src, kind or "captions")
+                            lines, lang, kind = translate_lines(lines, src, kind or "captions", item=item)
                             translated_from = src
                         except IngestError as e:
                             trans_error = e.reason
@@ -595,7 +697,7 @@ def ingest_single(url, library, engine="auto", instructions="", force=False, att
                     if step == "groq" and lang != "en":
                         src = lang
                         try:
-                            lines, lang, kind = translate_lines(lines, src, (kind or "groq") + "-text")
+                            lines, lang, kind = translate_lines(lines, src, (kind or "groq") + "-text", item=item)
                             translated_from = src
                         except IngestError as e:
                             trans_error = e.reason

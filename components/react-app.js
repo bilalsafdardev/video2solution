@@ -40,6 +40,8 @@ export function ReactApp({actions}) {
     const previous = document.activeElement
     const drawer = document.getElementById(S.drawer + 'Drawer')
     if (!drawer) return
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
     const closeButton = drawer.querySelector('.drawer-close')
     closeButton?.focus()
     const onKey = event => {
@@ -62,7 +64,9 @@ export function ReactApp({actions}) {
     document.addEventListener('keydown', onKey)
     return () => {
       document.removeEventListener('keydown', onKey)
-      if (previous instanceof HTMLElement && previous.isConnected) previous.focus()
+      document.body.style.overflow = previousOverflow
+      const target = S.drawerTrigger || previous
+      if (target instanceof HTMLElement && target.isConnected) target.focus()
     }
   }, [S.drawer, actions])
 
@@ -77,7 +81,7 @@ export function ReactApp({actions}) {
       <div className="brand">V2</div>
       <h1>video2solution</h1>
       <div className="spacer"></div>
-      <span className="pill" role="status" aria-live="polite">
+      <span className="pill counts" role="status" aria-live="polite">
         ${visibleVideos} videos · ${S.docs.length} docs
       </span>
       ${S.runStatus && html`
@@ -88,9 +92,13 @@ export function ReactApp({actions}) {
       ${liveMessage && html`
         <span className=${`pill ${S.refreshError ? 'live-error' : 'live-warning'}`}
               role="status" aria-live="polite" title=${liveMessage}>${liveMessage}</span>`}
-      <button className="btn" type="button" onClick=${() => actions.openDrawer('manual')}>Manual</button>
-      <button className="btn" type="button" onClick=${() => actions.openDrawer('trash')}>Trash</button>
-      <button className="btn" type="button" onClick=${() => actions.openDrawer('intake')}>＋ New run</button>
+      <nav className="desktop-actions">
+        <button className="btn" type="button" onClick=${() => actions.openDrawer('manual')}>Manual</button>
+        <button className="btn danger" type="button" onClick=${() => actions.openDrawer('trash')}>Trash</button>
+      </nav>
+      <button className="btn mobile-menu-btn" type="button" aria-label="More actions"
+              onClick=${e => actions.openMenu(e, {kind:'mobile'})}><span aria-hidden="true">⋯</span></button>
+      <button className="btn primary" type="button" onClick=${() => actions.openDrawer('intake')}>＋ New run</button>
       ${stopVisible && html`
         <button className="btn danger" type="button" aria-label="Stop active run"
                 onClick=${() => actions.stopRun()}>■ Stop ${stopCount}</button>`}

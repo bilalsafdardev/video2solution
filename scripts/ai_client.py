@@ -20,6 +20,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import vslib as V  # noqa: E402  (import loads the app's .env)
+import rate_limit  # noqa: E402
 
 APP_ROOT = V.APP_ROOT
 LOG_PATH = APP_ROOT / "data" / "ai_calls.jsonl"
@@ -32,6 +33,26 @@ USER_AGENT = "video2solution/1.0"
 # Local request-size pacing only; actual provider limits vary by account/model.
 # Reserve input + output conservatively and configure to your account with V2S_TPM_BUDGET.
 TPM_BUDGET = int(os.environ.get("V2S_TPM_BUDGET", "6000"))
+# Conservative room for message framing and estimator error (chars / 3.5 is not a tokenizer).
+BUDGET_HEADROOM = int(os.environ.get("V2S_BUDGET_HEADROOM", "128"))
+MIN_OUTPUT_RESERVE = 128
+# Documented Groq base limits (organization-level, not per process). Override with env
+# vars after checking your own Limits page: https://console.groq.com/docs/rate-limits
+GROQ_TEXT_LIMITS = {
+    "rpm": int(os.environ.get("V2S_GROQ_TEXT_RPM", "30")),
+    "rpd": int(os.environ.get("V2S_GROQ_TEXT_RPD", "1000")),
+    "tpd": int(os.environ.get("V2S_GROQ_TEXT_TPD", "200000")),
+}
+GROQ_AUDIO_LIMITS = {
+    "rpm": int(os.environ.get("V2S_GROQ_AUDIO_RPM", "20")),
+    "rpd": int(os.environ.get("V2S_GROQ_AUDIO_RPD", "2000")),
+    "ash": int(os.environ.get("V2S_GROQ_AUDIO_ASH", "7200")),
+    "asd": int(os.environ.get("V2S_GROQ_AUDIO_ASD", "28800")),
+}
+OPENROUTER_LIMITS = {
+    "rpm": int(os.environ.get("V2S_OPENROUTER_RPM", "20")),
+    "rpd": int(os.environ.get("V2S_OPENROUTER_FREE_RPD", "50")),
+}
 _rate_lock = threading.Lock()
 _rate_window = []  # [(monotonic_ts, estimated_tokens)]
 
@@ -42,14 +63,29 @@ def _est_tokens(*texts, reserve=0):
     return max(1, int(chars / 3.5)) + int(reserve)
 
 
-def _reserve(prompt, system, max_tokens):
-    """Block until this call fits in the rolling 60s budget. Bounded, never a tight loop."""
-    est = _est_tokens(prompt, system, reserve=max_tokens)
+def request_budget(prompt, system=None, max_tokens=2048):
+    """Split a request estimate into input tokens and output reserve, reported separately."""
+    chars = sum(len(t) for t in (prompt, system) if t)
+    return {
+        "input_tokens": max(1, int(chars / 3.5)),
+        "output_reserve": int(max_tokens),
+        "total": max(1, int(chars / 3.5)) + int(max_tokens),
+        "budget": TPM_BUDGET,
+        "headroom": BUDGET_HEADROOM,
+    }
+
+
+def _reserve(prompt, system, max_tokens, provider="groq"):
+    """Block until this call fits the rolling token budget and shared provider quotas."""
+    parts = request_budget(prompt, system, max_tokens)
+    est = parts["total"] + BUDGET_HEADROOM
     if est > TPM_BUDGET:
         raise AIError(
-            f"request estimate ({est} tokens) exceeds configured TPM_BUDGET "
-            f"({TPM_BUDGET}); reduce the request size or output token limit",
-            retryable=False)
+            f"request too large: input estimate ({parts['input_tokens']} tokens) + "
+            f"output reserve ({parts['output_reserve']} tokens) + headroom "
+            f"({BUDGET_HEADROOM}) exceeds configured TPM_BUDGET ({TPM_BUDGET}); "
+            "compress the evidence brief or reduce the output token limit",
+            retryable=False, provider=provider, code="oversized")
     while True:
         with _rate_lock:
             now = time.monotonic()
@@ -57,8 +93,7 @@ def _reserve(prompt, system, max_tokens):
                 _rate_window.pop(0)
             used = sum(tok for _, tok in _rate_window)
             if used + est <= TPM_BUDGET:
-                _rate_window.append((now, est))
-                return est
+                break
             need = used + est - TPM_BUDGET
             wait = 60.0
             accrued = 0
@@ -68,11 +103,37 @@ def _reserve(prompt, system, max_tokens):
                     wait = max(0.0, 60.0 - (now - ts))
                     break
         time.sleep(min(max(wait, 0.5), 5.0))
+    if provider == "openrouter":
+        limits = OPENROUTER_LIMITS
+        kind = "openrouter_text"
+    else:
+        limits = GROQ_TEXT_LIMITS
+        kind = "groq_text"
+    cooling = rate_limit.cooldown_remaining(kind)
+    if cooling > 0:
+        raise AIError(
+            f"{kind} is cooling down for {cooling:.0f}s after a provider rate limit",
+            retryable=True, provider=provider, code="rate_limit")
+    try:
+        rate_limit.reserve(
+            kind, tokens=parts["total"], rpm=limits["rpm"], rpd=limits["rpd"],
+            tpm=TPM_BUDGET, tpd=limits.get("tpd", 0))
+    except rate_limit.RateLimitError as exc:
+        raise AIError(str(exc), retryable=True, provider=provider,
+                      code="rate_limit") from exc
+    # Only now that both budgets accepted the call does this process spend its
+    # local tokens; a rejected or cooled-down request costs nothing.
+    with _rate_lock:
+        now = time.monotonic()
+        while _rate_window and now - _rate_window[0][0] >= 60:
+            _rate_window.pop(0)
+        _rate_window.append((now, est))
+    return est
 
 
 class AIError(Exception):
     def __init__(self, reason, retryable=False, provider=None, status=None,
-                 truncated=False, retry_after=None):
+                 truncated=False, retry_after=None, code=None):
         super().__init__(reason)
         self.reason = reason
         self.retryable = retryable
@@ -80,6 +141,7 @@ class AIError(Exception):
         self.status = status
         self.truncated = truncated
         self.retry_after = retry_after
+        self.code = code
 
 
 def _log(entry):
@@ -129,7 +191,8 @@ def _extract_response(data):
 def groq_complete(prompt, system=None, model=None, max_tokens=2048):
     key = _key("GROQ_API_KEY")
     if not key:
-        raise AIError("no GROQ_API_KEY in the app's own .env", retryable=False, provider="groq")
+        raise AIError("no GROQ_API_KEY in the app's own .env", retryable=False,
+                      provider="groq", code="missing_key")
     payload = {"model": model or DEFAULT_MODEL, "messages": [], "max_tokens": max_tokens}
     if system:
         payload["messages"].append({"role": "system", "content": system})
@@ -150,6 +213,7 @@ def groq_complete(prompt, system=None, model=None, max_tokens=2048):
         return text
     if status == 429:
         _log({**base, "status": 429, "error": "rate limit"})
+        rate_limit.note_rate_limit("groq_text", data.get("retry_after"))
         retry_after = data.get("retry_after")
         hint = f"; Retry-After: {retry_after}" if retry_after else ""
         raise AIError(f"Groq rate limit (429){hint} — stop and mark retryable; never loop",
@@ -171,7 +235,7 @@ def groq_complete(prompt, system=None, model=None, max_tokens=2048):
 def openrouter_complete(prompt, system=None, max_tokens=2048):
     key = _key("OPENROUTER_API_KEY")
     if not key:
-        raise AIError("no OPENROUTER_API_KEY in the app's own .env",
+        raise AIError("no OPENROUTER_API_KEY in the app's own .env", code="missing_key",
                       retryable=False, provider="openrouter")
     payload = {"model": OPENROUTER_MODEL, "messages": [], "max_tokens": max_tokens}
     if system:
@@ -193,6 +257,7 @@ def openrouter_complete(prompt, system=None, max_tokens=2048):
         return text
     if status == 429:
         _log({**base, "status": 429, "error": "rate limit"})
+        rate_limit.note_rate_limit("openrouter_text", data.get("retry_after"))
         retry_after = data.get("retry_after")
         hint = f"; Retry-After: {retry_after}" if retry_after else ""
         raise AIError(f"OpenRouter rate limit (429){hint} — stop and mark retryable; never loop",
@@ -209,15 +274,25 @@ def openrouter_complete(prompt, system=None, max_tokens=2048):
 
 
 def complete(prompt, system=None, model=None, max_tokens=2048):
-    """Groq first; on 429 or a missing Groq key, try OpenRouter if configured."""
-    _reserve(prompt, system, max_tokens)
+    """Groq first; OpenRouter is a separate provider with its own budgets/quota.
+
+    The local size check is applied per provider, so a prompt rejected by Groq's
+    guard can still reach OpenRouter when that key is configured. A Groq cooldown
+    (429 / Retry-After) never blocks the other provider.
+    """
     try:
+        _reserve(prompt, system, max_tokens, provider="groq")
         return groq_complete(prompt, system=system, model=model, max_tokens=max_tokens)
     except AIError as exc:
-        missing_groq = "no GROQ_API_KEY" in exc.reason
-        if exc.status == 429 or missing_groq:
-            if _key("OPENROUTER_API_KEY"):
-                return openrouter_complete(prompt, system=system, max_tokens=max_tokens)
+        code = getattr(exc, "code", None)
+        missing_groq = code == "missing_key" or "no GROQ_API_KEY" in exc.reason
+        oversized = code == "oversized" or "request too large" in exc.reason
+        rate_limited = code == "rate_limit" or exc.status == 429
+        provider_down = exc.retryable and exc.provider == "groq"
+        if ((rate_limited or missing_groq or oversized or provider_down)
+                and _key("OPENROUTER_API_KEY")):
+            _reserve(prompt, system, max_tokens, provider="openrouter")
+            return openrouter_complete(prompt, system=system, max_tokens=max_tokens)
         raise
 
 

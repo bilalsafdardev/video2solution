@@ -97,10 +97,10 @@ def read_json(path: Path, default=None):
         return default
 
 
-def slugify(text: str, maxlen: int = 60) -> str:
+def slugify(text: str, maxlen: int = 60, fallback: str = "video") -> str:
     text = re.sub(r"[^\w\s-]", "", str(text).lower())
     text = re.sub(r"[\s_]+", "-", text).strip("-")
-    return text[:maxlen].rstrip("-") or "video"
+    return text[:maxlen].rstrip("-") or fallback
 
 
 def trim_meta(raw: dict) -> dict:
@@ -232,6 +232,7 @@ def _row(item: Path, st: dict, parent) -> dict:
         "stage_inferred": not bool(st.get("stage")),
         "workflow": st.get("workflow", "A"),
         "track": st.get("track"),
+        "group": st.get("group") or None,
         "engine": st.get("engine"),
         "output_type": st.get("output_type"),
         "output_file": st.get("output_file"),

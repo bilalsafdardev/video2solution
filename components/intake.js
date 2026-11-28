@@ -47,13 +47,18 @@ export function Intake({actions}) {
     setInstructionError(!cleanInstruction)
     setDuplicate(false)
     if ((workflow === 'A' && !cleanUrl) || !cleanInstruction) {
-      say('Add a valid source URL and instruction before starting.', 'err')
+      const message = workflow === 'A'
+        ? (cleanInstruction ? 'Add a valid source URL before starting.' : 'Add a source URL and instruction before starting.')
+        : 'Add an instruction before starting.'
+      say(message, 'err')
+      const target = document.getElementById(workflow === 'A' && !cleanUrl ? 'url' : 'instr')
+      target?.focus()
       return
     }
     const data = {
       workflow, url: cleanUrl, instructions: cleanInstruction, engine,
       output_type: outputType, is_playlist: isPlaylist,
-      playlist_mode: playlistMode, target: hermes ? 'Hermes' : 'AI agent', deep,
+      playlist_mode: playlistMode,      target: hermes ? 'Hermes' : 'AI agent', deep,
     }
     setBusy(true)
     try {
@@ -108,17 +113,18 @@ export function Intake({actions}) {
           <span className="helper">Tell the agent what to do with the transcript and files.</span>
           ${instructionError && html`<span className="helper field-error">Write an instruction first.</span>`}
         </div>
-        <div className="field">
-          <label htmlFor="engine">Transcript engine</label>
-          <select id="engine" value=${engine} onChange=${e => setEngine(e.target.value)}>
-            <option value="auto">auto — captions → Groq → offline</option>
-            <option value="captions">captions only (free)</option>
-            <option value="groq">Groq</option>
-            <option value="groq-translate">Groq → English</option>
-            <option value="local">offline</option>
-          </select>
-          <span className="helper">Used only in Workflow A.</span>
-        </div>
+        ${workflow === 'A' && html`
+          <div className="field">
+            <label htmlFor="engine">Transcript engine</label>
+            <select id="engine" value=${engine} onChange=${e => setEngine(e.target.value)}>
+              <option value="auto">auto — captions → Groq → offline</option>
+              <option value="captions">captions only (free)</option>
+              <option value="groq">Groq</option>
+              <option value="groq-translate">Groq → English</option>
+              <option value="local">offline</option>
+            </select>
+            <span className="helper">Used only in Workflow A.</span>
+          </div>`}
         <div className="field">
           <label htmlFor="outputType">Deliverable</label>
           <select id="outputType" value=${outputType} onChange=${e => setOutputType(e.target.value)}>
@@ -158,12 +164,13 @@ export function Intake({actions}) {
       <fieldset className="form-group">
         <legend>Options</legend>
         <div className="checks">
-          <div className="check-row">
-            <input type="checkbox" id="isPlaylist" checked=${isPlaylist}
-                   onChange=${e => setIsPlaylist(e.target.checked)} />
-            <label htmlFor="isPlaylist">Input is a playlist</label>
-          </div>
-          ${isPlaylist && html`
+          ${workflow === 'A' && html`
+            <div className="check-row">
+              <input type="checkbox" id="isPlaylist" checked=${isPlaylist}
+                     onChange=${e => setIsPlaylist(e.target.checked)} />
+              <label htmlFor="isPlaylist">Input is a playlist</label>
+            </div>`}
+          ${workflow === 'A' && isPlaylist && html`
             <div className="check-sub">
               <label htmlFor="playlistMode">Playlist mode</label>
               <select id="playlistMode" value=${playlistMode}
@@ -178,11 +185,12 @@ export function Intake({actions}) {
             <label htmlFor="hermesFlavor">Hermes-ready output <span className="eyebrow">opt-in</span></label>
           </div>
           <span className="helper">Adds the Hermes vault / wiki setup contract when your instruction asks for one.</span>
-          <div className="check-row">
-            <input type="checkbox" id="deep" checked=${deep}
-                   onChange=${e => setDeep(e.target.checked)} />
-            <label htmlFor="deep">Deep extraction (chunked) <span className="eyebrow">long videos</span></label>
-          </div>
+          ${workflow === 'A' && html`
+            <div className="check-row">
+              <input type="checkbox" id="deep" checked=${deep}
+                     onChange=${e => setDeep(e.target.checked)} />
+              <label htmlFor="deep">Deep extraction (chunked) <span className="eyebrow">long videos</span></label>
+            </div>`}
         </div>
       </fieldset>
     </div>

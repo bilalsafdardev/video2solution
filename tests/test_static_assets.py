@@ -71,7 +71,7 @@ class StaticAssetTests(unittest.TestCase):
         self.assertIn("/static/vendor/react/react-dom.production.min.js", html)
         self.assertIn("/static/vendor/react/htm.js", html)
         self.assertIn("/static/app.js", html)
-        self.assertIn('<meta name="theme-color" content="#101814">', html)
+        self.assertIn('<meta name="theme-color" content="#450920">', html)
         self.assertIn('<div id="app"></div>', html)
 
     def test_entire_frontend_is_mounted_under_one_react_root(self):
@@ -84,11 +84,11 @@ class StaticAssetTests(unittest.TestCase):
                           "Trash", "ActionMenu", "ConfirmationDialog"):
             self.assertIn("<${" + component, source)
 
-    def test_theme_uses_dark_native_controls_and_surfaces(self):
+    def test_theme_uses_acetate_manual_tokens_and_surfaces(self):
         css = (ROOT / "style.css").read_text(encoding="utf-8")
         self.assertIn("color-scheme: dark", css)
-        self.assertIn("--color-background:#101814", css)
-        self.assertIn("--color-card:#18231d", css)
+        self.assertIn("--color-board:#450920", css)
+        self.assertIn("--color-paper:#450920", css)
 
     def test_react_library_scroll_container_fills_panel(self):
         source = (ROOT / "components/react-library.js").read_text(encoding="utf-8")

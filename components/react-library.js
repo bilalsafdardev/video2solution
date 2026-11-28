@@ -2,7 +2,7 @@
 // There is no build step: htm gives JSX-like syntax bound straight to
 // React.createElement, and React escapes every text child, so untrusted
 // titles/urls can never become markup.
-import { S, stageLabel, categoryOf, jobFor, statusKind, displayedStage,
+import { S, GROUP_KINDS, stageLabel, categoryOf, jobFor, statusKind, displayedStage,
          subscribe, notify } from './shared.js'
 import { playlistCount } from './library-count.js'
 
@@ -13,7 +13,7 @@ const html = (window.htm && window.React)
   : null
 
 const CATS = [['playlists','Playlists'],['courses','Courses'],
-              ['long','Videos'],['short','Shorts / Reels']]
+              ['long','Videos'],['short','Shorts / Reels'],['documents','Documents']]
 const PRIMARY_STAGES = [['all','All'],['active','Active'],['ready','Ready'],['failed','Failed']]
 const ACTIVE_STAGES = ['transcribing','documents','prompting']
 
@@ -127,6 +127,9 @@ function LibraryApp({ actions }) {
   const docs = S.docs.filter(d => !S.hiddenDocs.has(d.id))
   const docTypes = [...new Set(docs.map(d => d.type))]
   const docRows = docs.filter(d => S.filterType === 'all' || d.type === S.filterType)
+  const docTopics = [...new Set(docs.map(d => (d.topic || '').trim()).filter(Boolean))]
+  const docsIn = topic => docRows.filter(d => (d.topic || '') === topic)
+  const looseDocs = docRows.filter(d => !(d.topic || '').trim())
   const playlists = S.items.filter(i => i.is_playlist && !i.parent).map(i => i.slug)
   const extraStages = Object.keys(S.badges.stages || {})
     .filter(v => !ACTIVE_STAGES.includes(v) && !['ready','failed','cancelled'].includes(v))
@@ -161,9 +164,18 @@ function LibraryApp({ actions }) {
     <div className="panel-head">
       <h2>Library <span className="count-pill" id="libCount" role="status" aria-live="polite">${libCount}</span></h2>
       <div style=${{display:'flex', gap:'6px'}}>
-        <button className="btn small" id="badgeHelp" type="button" aria-label="Explain badges"
-                onClick=${e => actions.openMenu(e, {kind:'badge'})}>Badges ?</button>
+        <button className="btn small" id="badgeHelp" type="button" aria-label="Badge legend"
+                onClick=${e => actions.openMenu(e, {kind:'badge'})}>Badge legend</button>
         <button className="btn small" id="showHidden" type="button" onClick=${() => actions.showHidden()}>Show hidden</button>
+        <select id="newGroupKind" aria-label="New group appears under" value=${S.newGroupKind}
+                onChange=${e => { S.newGroupKind = e.target.value; notify() }}>
+          ${GROUP_KINDS.map(kind => html`<option key=${kind} value=${kind}>${kind === 'shorts' ? 'Shorts / Reels' : kind[0].toUpperCase() + kind.slice(1)}</option>`)}
+        </select>
+        <button className="btn small" type="button" id="newGroup"
+                onClick=${() => actions.newGroup(S.newGroupKind)}>New topic group</button>
+        <button className="btn small" type="button" id="manageGroups"
+                aria-expanded=${S.groupsOpen} aria-controls="groupManager"
+                onClick=${() => { S.groupsOpen = !S.groupsOpen; notify() }}>Groups</button>
       </div>
     </div>
     <div className="filter-bar">
@@ -187,6 +199,7 @@ function LibraryApp({ actions }) {
           <option value="courses">Courses</option>
           <option value="long">Videos</option>
           <option value="short">Shorts / Reels</option>
+          <option value="documents">Documents</option>
         </select>
         <select id="playlistFilter" aria-label="Playlist filter" value=${S.playlist}
                 onChange=${e => { S.playlist = e.target.value; notify() }}>
@@ -201,30 +214,27 @@ function LibraryApp({ actions }) {
                   onClick=${() => setStage(v)}>${stageLabel(v)}</button>`)}
       </div>
     </div>
-    <div className="scroll" id="list">
-      <div className="group">
-        <div className="group-head"><span>Document Library</span><span className="num">${docs.length}</span></div>
-        <div className="filters">
-          ${docTypes.map(t => html`
-            <button key=${t} type="button" className=${cx('badge', S.filterType === t && 'on')}
-                    data-doctype=${t} aria-pressed=${S.filterType === t}
-                    onClick=${() => setType(t)}>${t}</button>`)}
-          <button type="button" className=${cx('badge', S.filterType === 'all' && 'on')}
-                  data-doctype="all" aria-pressed=${S.filterType === 'all'}
-                  onClick=${() => setType('all')}>All types</button>
+    ${S.groupsOpen && html`
+      <section className="group-manager" id="groupManager" aria-label="Topic groups">
+        <div className="group-manager-head">
+          <h3>Topic groups</h3>
+          <span className="helper">Manage groups here. Removing a group keeps its items in the library.</span>
         </div>
-        ${docRows.map(d => html`
-          <button key=${d.id} type="button" className="docrow" data-doc=${d.id}
-                  onClick=${() => actions.selectDoc(d.id)}>
-            <span>${d.name}</span><span className="tag">${d.type}</span>
-          </button>`)}
-        ${!docRows.length && html`
-          <div className="empty-state">
-            ${docs.length
-              ? html`No documents of this type yet.`
-              : html`No documents yet. Drop a PDF, note, or image in <b>New run</b> to add one.`}
-          </div>`}
-      </div>
+        <div className="group-manager-list">
+          ${S.groups.length ? S.groups.map(group => html`
+            <div key=${group.id} className="group-manager-row">
+              <span className="group-manager-name">${group.name}</span>
+              <span className="tag">${group.kind}</span>
+              <span className="group-manager-actions">
+                <button className="btn small" type="button"
+                        onClick=${() => actions.rename('group', group.id, group.name)}>Rename</button>
+                <button className="btn small danger" type="button"
+                        onClick=${() => actions.deleteGroup(group.id)}>Delete</button>
+              </span>
+            </div>`) : html`<div className="empty-state">No topic groups yet.</div>`}
+        </div>
+      </section>`}
+    <div className="scroll" id="list">
       ${CATS.map(c => html`
         <div key=${c[0]} className=${cx('group', !groups[c[0]].length && 'is-empty')}>
           <div className="disclosure-row">
@@ -233,7 +243,11 @@ function LibraryApp({ actions }) {
                     onClick=${() => toggleGroup('cat:' + c[0])}>
               <span className="chevron" aria-hidden="true">${isCollapsed('cat:' + c[0]) ? '▸' : '▾'}</span>
               <span className="disclosure-title" title=${c[1]}>${c[1]}</span>
-              <span className="num">${c[0] === 'playlists' ? playlistCount(groups[c[0]]) : groups[c[0]].length}</span>
+              <span className="num">${c[0] === 'playlists'
+                ? playlistCount(groups[c[0]])
+                : c[0] === 'documents'
+                  ? groups.documents.length + docRows.length
+                  : groups[c[0]].length}</span>
             </button>
           </div>
           <div className=${cx('group-body', isCollapsed('cat:' + c[0]) && 'hidden')}>
@@ -251,7 +265,8 @@ function LibraryApp({ actions }) {
                       </button>
                       <button className="btn small menu-btn" type="button" data-menu=${p.slug}
                               aria-label="Playlist actions"
-                              onClick=${e => actions.openMenu(e, {kind:'playlist', playlist:p.slug})}>
+                              onClick=${e => actions.openMenu(e, {kind:'playlist',
+                              playlist:p.slug, title:p.title || p.slug})}>
                         <span aria-hidden="true">⋯</span>
                       </button>
                     </div>
@@ -260,7 +275,9 @@ function LibraryApp({ actions }) {
                     </div>
                   </div>`)}
                 ${loose.map(r => html`<${RowItem} key=${r.slug} item=${r} actions=${actions} />`)}
-                ${!groups.playlists.length && html`<div className="empty-state">No playlists found.</div>`}
+                ${!groups.playlists.length && html`
+                  <div className="empty-hint">None yet. <button className="btn small empty-add" type="button"
+                    onClick=${() => actions.openDrawer('intake')}>Add a run</button></div>`}
               <//>`}
             ${c[0] === 'courses' && html`
               <${Fragment}>
@@ -279,12 +296,71 @@ function LibraryApp({ actions }) {
                       ${courseGroups[k].map(r => html`<${RowItem} key=${r.slug} item=${r} actions=${actions} />`)}
                     </div>
                   </div>`)}
-                ${!groups.courses.length && html`<div className="empty-state">No courses found.</div>`}
+                ${!groups.courses.length && html`
+                  <div className="empty-hint">None yet. <button className="btn small empty-add" type="button"
+                    onClick=${() => actions.openDrawer('intake')}>Add a run</button></div>`}
               <//>`}
             ${c[0] !== 'playlists' && c[0] !== 'courses' && html`
               <${Fragment}>
+                ${c[0] === 'documents' && html`
+                  <${Fragment}>
+                    <div className="filters">
+                      ${docTypes.map(t => html`
+                        <button key=${t} type="button" className=${cx('badge', S.filterType === t && 'on')}
+                                data-doctype=${t} aria-pressed=${S.filterType === t}
+                                onClick=${() => setType(t)}>${t}</button>`)}
+                      <button type="button" className=${cx('badge', S.filterType === 'all' && 'on')}
+                              data-doctype="all" aria-pressed=${S.filterType === 'all'}
+                              onClick=${() => setType('all')}>All types</button>
+                    </div>
+                    ${docTopics.map(topic => html`
+                      <div key=${'doc:' + topic} className="subgroup">
+                        <div className="disclosure-row">
+                          <button className="disclosure" type="button" data-group=${'doc:' + topic}
+                                  aria-expanded=${!isCollapsed('doc:' + topic)}
+                                  onClick=${() => toggleGroup('doc:' + topic)}>
+                            <span className="chevron" aria-hidden="true">${isCollapsed('doc:' + topic) ? '▸' : '▾'}</span>
+                            <span className="disclosure-title" title=${topic}>${topic}</span>
+                            <span className="num">${docsIn(topic).length}</span>
+                          </button>
+                          <button className="btn small" type="button" aria-label=${'Files for ' + topic}
+                                  onClick=${() => actions.showGroupFiles(topic)}>Files</button>
+                          <button className="btn small menu-btn" type="button" aria-label="Group actions"
+                                  onClick=${e => actions.openMenu(e, {kind:'group',
+                                    group:(S.groups.find(g => g.name === topic) || {id:topic, name:topic})})}>
+                            <span aria-hidden="true">⋯</span>
+                          </button>
+                        </div>
+                        <div className=${cx('subgroup-body', isCollapsed('doc:' + topic) && 'hidden')}>
+                          ${docsIn(topic).map(d => html`
+                            <div key=${d.id} className="docline">
+                              <button type="button" className="docrow" data-doc=${d.id}
+                                      onClick=${() => actions.selectDoc(d.id)}>
+                                <span>${d.name}</span><span className="tag">${d.type}</span>
+                              </button>
+                              <button className="btn small menu-btn" type="button" aria-label="Document actions"
+                                      onClick=${e => actions.openMenu(e, {kind:'document', doc:d})}>
+                                <span aria-hidden="true">⋯</span>
+                              </button>
+                            </div>`)}
+                        </div>
+                      </div>`)}
+                    ${looseDocs.map(d => html`
+                      <div key=${d.id} className="docline">
+                        <button type="button" className="docrow" data-doc=${d.id}
+                                onClick=${() => actions.selectDoc(d.id)}>
+                          <span>${d.name}</span><span className="tag">${d.type}</span>
+                        </button>
+                        <button className="btn small menu-btn" type="button" aria-label="Document actions"
+                                onClick=${e => actions.openMenu(e, {kind:'document', doc:d})}>
+                          <span aria-hidden="true">⋯</span>
+                        </button>
+                      </div>`)}
+                  <//>`}
                 ${groups[c[0]].map(r => html`<${RowItem} key=${r.slug} item=${r} actions=${actions} />`)}
-                ${!groups[c[0]].length && html`<div className="empty-state">Nothing here yet.</div>`}
+                ${!groups[c[0]].length && !(c[0] === 'documents' && docRows.length) && html`
+                  <div className="empty-hint">None yet. <button className="btn small empty-add" type="button"
+                    onClick=${() => actions.openDrawer('intake')}>Add a run</button></div>`}
               <//>`}
           </div>
         </div>`)}

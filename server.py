@@ -6,6 +6,7 @@ Adds Workflow A/B pipeline, stage badges, document library, duplicate detection,
 recoverable Remove (moves to trash/), and static component serving.
 """
 import hashlib
+import io
 import json
 import mimetypes
 import os
@@ -17,6 +18,7 @@ import sys
 import tempfile
 import threading
 import time
+import zipfile
 from email.parser import BytesParser
 from email.policy import default as email_policy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -28,7 +30,8 @@ SCRIPTS = APP / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 import vslib as V  # noqa: E402
 import documents as D  # noqa: E402
-import trash as T  # noqa: E402
+import groups as G     # noqa: E402
+import trash as T      # noqa: E402
 
 LIB = V.DEFAULT_LIBRARY
 PORT = int(os.environ.get("V2S_PORT", "8765"))
@@ -246,7 +249,8 @@ def build_command(fields, attachments, script, force):
         for key, flag in (("url", "--url"), ("workflow", "--workflow"), ("engine", "--engine"),
                           ("target", "--target"), ("step", "--step"),
                           ("output_type", "--output-type"),
-                          ("playlist_mode", "--playlist-mode")):
+                          ("playlist_mode", "--playlist-mode"),
+                          ("group", "--group"), ("group_kind", "--group-kind")):
             if fields.get(key):
                 cmd += [flag, str(fields[key])]
         if fields.get("deep"):
@@ -324,6 +328,12 @@ def stop_job(jid):
             return {"ok": False, "error": "no active run to stop"}
         job["cancelled"] = True
         pid = job["proc"].pid
+    slug = job.get("slug")
+    if slug:
+        item = LIB / slug
+        if item.is_dir():
+            V.set_state(item, "cancelled", stage="cancelled",
+                        error="stopped by user", retryable=True)
     try:
         os.killpg(os.getpgid(pid), signal.SIGTERM)
     except (ProcessLookupError, PermissionError):
@@ -367,6 +377,22 @@ class Handler(BaseHTTPRequestHandler):
         body = json.dumps(data, ensure_ascii=False).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def send_zip(self, name, entries):
+        """entries: [(archive_name, source_path)] — streamed as an attachment."""
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+            for arcname, path in entries:
+                if path.is_file():
+                    archive.write(path, arcname)
+        body = buffer.getvalue()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/zip")
+        self.send_header("Content-Disposition",
+                         f'attachment; filename="{name.replace(chr(34), "")}.zip"')
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -462,6 +488,42 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(200, {"ok": True, "items": rows, "count": len(rows)})
         if u.path == "/api/documents":
             return self.send_json(200, {"ok": True, "documents": D.list_documents()})
+        if u.path == "/api/groups":
+            return self.send_json(200, {"ok": True, "groups": G.list_groups()})
+        if u.path == "/api/files.zip":
+            zip_slug = parse_qs(u.query).get("slug", [""])[0]
+            zip_item = find_item(zip_slug)
+            if not zip_item:
+                return self.send_json(404, {"ok": False, "error": "item not found"})
+            entries = [(row["path"], item_file_path(zip_item, row["path"]))
+                       for row in item_files(zip_item)]
+            return self.send_zip(zip_slug or "files", entries)
+        if u.path == "/api/documents.zip":
+            topic = parse_qs(u.query).get("group", [""])[0].strip()
+            rows = [d for d in D.list_documents()
+                    if not topic or (d.get("topic") or "") == topic]
+            entries = []
+            for row in rows:
+                path = APP / row["path"]
+                entries.append((row["name"], path))
+            return self.send_zip(topic or "documents", entries)
+        if u.path == "/api/document-file":
+            doc_id = parse_qs(u.query).get("id", [""])[0]
+            entry = next((d for d in D.list_documents() if d.get("id") == doc_id), None)
+            path = APP / entry["path"] if entry else None
+            if not path or not path.is_file():
+                return self.send_json(404, {"ok": False, "error": "file not found"})
+            body = path.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type",
+                             mimetypes.guess_type(path.name)[0] or "application/octet-stream")
+            safe_name = entry.get("name") or path.name if entry else path.name
+            safe = safe_name.replace('"', "").replace("\r", "").replace("\n", "")
+            self.send_header("Content-Disposition", f'attachment; filename="{safe}"')
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if u.path == "/api/document":
             doc_id = parse_qs(u.query).get("id", [""])[0]
             entry = next((d for d in D.list_documents() if d.get("id") == doc_id), None)
@@ -529,14 +591,89 @@ class Handler(BaseHTTPRequestHandler):
             body = path.read_bytes()
             self.send_response(200)
             self.send_header("Content-Type", mimetypes.guess_type(path.name)[0] or "application/octet-stream")
+            if parse_qs(u.query).get("download", [""])[0] in ("1", "true", "yes"):
+                safe = path.name.replace('"', "").replace("\r", "").replace("\n", "")
+                self.send_header("Content-Disposition", f'attachment; filename="{safe}"')
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
             return
         self.send_json(404, {"ok": False, "error": "unknown route"})
 
+    def do_DELETE(self):
+        u = urlparse(self.path)
+        if u.path.startswith("/api/groups/"):
+            group_id = unquote(u.path[len("/api/groups/"):]).strip()
+            if not group_id:
+                return self.send_json(400, {"ok": False, "error": "group id is required"})
+            if not G.find(group_id):
+                return self.send_json(404, {"ok": False, "error": "group not found"})
+            return self.send_json(200, {"ok": True, "group": G.remove(group_id)})
+        return self.send_json(404, {"ok": False, "error": "unknown route"})
+
     def do_POST(self):
         u = urlparse(self.path)
+        if u.path == "/api/groups":
+            body = self.body_json()
+            name = str(body.get("name") or "").strip()
+            if not name:
+                return self.send_json(400, {"ok": False, "error": "group name is required"})
+            group = G.ensure(name, str(body.get("kind") or "documents"))
+            return self.send_json(200, {"ok": True, "group": group})
+        if u.path == "/api/rename":
+            body = self.body_json()
+            kind = str(body.get("kind") or "")
+            ident = str(body.get("id") or "").strip()
+            title = str(body.get("title") or "").strip()
+            if not ident or not title:
+                return self.send_json(400, {"ok": False,
+                                            "error": "id and title are required"})
+            if kind == "document":
+                row = D.rename(ident, title)
+            elif kind == "group":
+                existing = G.find(ident)
+                before = existing["name"] if existing else ident
+                if existing:
+                    row = G.rename(existing["id"], title)
+                else:
+                    # Legacy topics may exist only in items/documents: rename members,
+                    # but do not invent a stray group record.
+                    row = {"id": ident, "name": title}
+                if before and before != title:
+                    # Group identity is a string used by both stores: rename all members.
+                    data = D.load_registry()
+                    changed = False
+                    for entry in data.get("documents", []):
+                        if entry.get("topic") == before:
+                            entry["topic"] = title
+                            changed = True
+                    if changed:
+                        D.save_registry(data)
+                    for child in sorted(LIB.iterdir()):
+                        candidates = [child] + ([p for p in child.iterdir() if p.is_dir()]
+                                                if child.is_dir() else [])
+                        for candidate in candidates:
+                            st = V.load_status(candidate)
+                            if st.get("group") == before:
+                                V.set_state(candidate, st.get("state", "queued"), group=title)
+            elif kind == "playlist":
+                row = None
+                parent = find_item(ident)
+                if parent and (parent / "playlist.json").is_file():
+                    data = json.loads((parent / "playlist.json").read_text(encoding="utf-8"))
+                    data["title"] = title[:200]
+                    V.atomic_json_write(parent / "playlist.json", data)
+                    row = {"slug": ident, "title": title}
+            else:
+                row = None
+                item = find_item(ident)
+                if item:
+                    V.set_state(item, V.load_status(item).get("state", "queued"),
+                                title=title[:200], custom_title=True)
+                    row = {"slug": ident, "title": title}
+            if not row:
+                return self.send_json(404, {"ok": False, "error": "target not found"})
+            return self.send_json(200, {"ok": True, "kind": kind, "item": row})
         if u.path in ("/api/ingest", "/api/run", "/api/upload"):
             ctype = self.headers.get("Content-Type", "")
             if "multipart/form-data" in ctype:

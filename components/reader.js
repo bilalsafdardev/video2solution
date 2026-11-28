@@ -19,6 +19,18 @@ function formatDoc(text, tab) {
   return `<div class="doc-body">${body || 'No content yet.'}</div>`
 }
 
+function leafLines(text) {
+  let body = String(text || '')
+  if (body.startsWith('---\n')) {
+    const end = body.indexOf('\n---\n', 4)
+    if (end > 0) body = body.slice(end + 5)
+  }
+  return body.split('\n').slice(0, 160).map(line => {
+    const m = /^(\[\d{2}:\d{2}(?::\d{2})?\])\s*(.*)$/.exec(line)
+    return m ? {ts:m[1], text:m[2]} : {ts:'', text:line}
+  }).filter(row => row.text.trim())
+}
+
 export function Reader({actions}) {
   const data = S.reader || {}
   const activeTab = S.activeTab
@@ -29,7 +41,14 @@ export function Reader({actions}) {
   return html`
     <div className="panel-head reader-head">
       <h2 title=${data.title || 'Reader'}>${data.title || 'Reader'}</h2>
-      <span className="eyebrow">${data.kind || 'Select an item'}</span>
+      <span className="head-actions">
+        ${!S.currentDoc && activeTab !== 'files' && html`
+          <button className="btn small" type="button" aria-expanded=${Boolean(S.leafOpen)}
+                  onClick=${() => actions.toggleLeaf()}>
+            ${S.leafOpen ? 'Hide source leaf' : 'Source leaf'}
+          </button>`}
+        <span className="eyebrow">${data.kind || 'Select an item'}</span>
+      </span>
     </div>
     <div className="tabs" role="tablist" aria-label="Reader views">
       ${tabs.map(([tab, label]) => html`
@@ -40,15 +59,37 @@ export function Reader({actions}) {
     </div>
     ${activeTab === 'files' ? html`
       <div className="scroll" role="tabpanel" tabIndex="0">
+        ${data.zip && html`
+          <a className="btn small dl-all" href=${data.zip}
+             download=${(data.title || 'files') + '.zip'}>Download all (.zip)</a>`}
         ${data.files?.length ? data.files.map(file => html`
-          <div key=${file.path} className="frow">
-            <a href=${'/api/file?slug=' + encodeURIComponent(S.current) +
-                     '&path=' + encodeURIComponent(file.path)}
-               target="_blank" rel="noopener noreferrer">${file.name}</a>
-            <span className="tag">${(file.bytes / 1024).toFixed(0)} KB</span>
+          <div key=${file.docId || file.path} className="frow">
+            <a href=${file.docId
+              ? '/api/document-file?id=' + encodeURIComponent(file.docId)
+              : '/api/file?slug=' + encodeURIComponent(S.current) +
+                '&path=' + encodeURIComponent(file.path) + '&download=1'}
+               download=${file.name}>${file.name}</a>
+            <span className="frow-actions">
+              <span className="tag">${(file.bytes / 1024).toFixed(0)} KB</span>
+              <a className="btn small" href=${file.docId
+                ? '/api/document-file?id=' + encodeURIComponent(file.docId)
+                : '/api/file?slug=' + encodeURIComponent(S.current) +
+                  '&path=' + encodeURIComponent(file.path) + '&download=1'}
+                 download=${file.name}>Download</a>
+            </span>
           </div>`)
           : html`<div className="empty-state">No files attached for this item.</div>`}
       </div>` : html`
+      ${S.leafOpen && data.outputType !== 'Document' && html`
+        <div className="leaf" role="region" aria-label="Source leaf">
+          <div className="leaf-head"><span>Source leaf</span><span>${esc(data.title || '')}</span></div>
+          <div className="leaf-note">Transcript lines from this item, in source order. Check each claim here before using the deliverable.</div>
+          ${leafLines(S.leafText).map((row, index) => html`
+            <div className="leaf-line" key=${index}>
+              ${row.ts && html`<span className="ts">${row.ts}</span> `}${row.text}
+            </div>`)}
+          ${!S.leafText && html`<div className="empty-state">No transcript is available for this item.</div>`}
+        </div>`}
       <div className="doc-pane" role="tabpanel" tabIndex="0"
            dangerouslySetInnerHTML=${{__html: formatDoc(data.text || '', activeTab)}} />`}`
 }

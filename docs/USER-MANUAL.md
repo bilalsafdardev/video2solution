@@ -143,10 +143,20 @@ blueprint-ready → building → verifying → done` (plus `archived`, `failed`)
 ## 7. Library
 
 - **Filters:** All / Active / Ready / Failed, plus type, category (**Videos** /
-  **Shorts / Reels** / courses / playlists), and playlist.
+  **Shorts / Reels** / **Documents** / courses / playlists), and playlist.
 - **Search** filters by title.
 - Click a row to open the **Reader** (selected deliverable / Transcript / Files).
-- Per-item menu: select, hide, group, **rerun steps**, **remove**.
+  Every file has a **Download** link; **Download all (.zip)** saves the whole item
+  or a whole document topic in one archive.
+- **Groups:** grouping is managed in the **Library**, not in **New run**.
+  Use the kind selector and **New topic group** to create a group, then
+  **Groups** to open the manager. Each group has **Rename** and **Delete**
+  actions; deleting a group keeps its items and documents in the library.
+  Items and documents with the same topic sit together, and the Document
+  Library shows one **Files** section per topic.
+- **Custom names:** the ⋯ menu on a video, playlist, document or group has
+  **Rename…**; the saved name is used everywhere in the library.
+- Per-item menu: select, rename, hide, group, **rerun steps**, **remove**.
 - **Live:** rows, badges and the header **■ Stop** button update on their own — no
   page refresh. Header **Manual** and **Trash** open their drawers.
 - **Trash** drawer: what is in `trash/`, which files the 24 h purge would remove,
@@ -228,22 +238,31 @@ action and only runs on eligible files.
 
 | Limit | Value |
 |---|---|
-| Upload cap | 20 files / 50 MB total |
-| Transcript chunk size | 24 MB per Groq audio call |
-| App-side Groq text budget | 6000 estimated tokens/min by default (`V2S_TPM_BUDGET`); this is not an account quota |
-| Output cap | 2048 tokens (one bounded retry at 4096) |
-| Deep extraction | auto-above 20,000 chars; brief capped at 12,000 chars |
-| Translation cap | 60,000 chars per transcript; above this, ingestion fails without saving non-English text |
+| Upload cap | 20 files / 50 MB total (HTTP body allows 1 MiB multipart overhead) |
+| Transcript chunk size | 23 MiB per Groq audio call — below the documented 25,000,000-byte free-tier cap |
+| App-side text budget | 6000 estimated tokens/min by default (`V2S_TPM_BUDGET`); the whole request (system + prompt + output reserve + headroom) is fitted to it. Not an account quota |
+| Output cap | 2048 tokens; one truncation retry uses at most the remaining budget (up to 4096), plus one bounded quality rewrite |
+| Deep extraction | auto-above 20,000 chars; brief capped at 12,000 chars, ranked by relevance to your instruction |
+| Translation | no hard character cutoff; chunked to fit the token budget and resumed from `translations/` progress after interruption |
+| Shared rate state | one cross-process JSON window for RPM/TPD and audio ASH/ASD, with `Retry-After` cooldowns |
 
 Guarantees that protect you from partial or stale output:
 
-- The model receives a **compact digest**, not the raw transcript.
-- A **client-side rolling budget** paces text calls; an impossible reservation
-  fails immediately. Groq limits vary by account and model. On `429`, the run is
-  marked retryable, any `Retry-After` hint is shown, and it never retries in a loop.
-- Truncated output (`finish_reason: length`) is retried **once**. The app also
-  allows one bounded rewrite for copied source phrasing or an invalid format;
-  persistent quality failures are surfaced and never saved as final output.
+- The model receives a **compact digest**, not the raw transcript. Low-relevance
+  evidence is dropped first, and the brief states how many facts were omitted.
+- A **client-side rolling budget** paces text calls; rejection names the input
+  estimate and output reserve separately. Groq limits are organization-wide, so
+  a **file-locked shared limiter** coordinates request, token and audio quotas
+  across all jobs and processes. On `429`, the run is marked retryable, any
+  `Retry-After` hint is applied to every process, and it never loops.
+- Truncated output (`finish_reason: length`) is retried **once**, and only with a
+  larger cap if the remaining budget allows it. The app also allows one bounded
+  rewrite for copied source phrasing or an invalid format; persistent quality
+  failures are surfaced and never saved as final output.
+- Groq and OpenRouter are **independent providers**: a Groq-only cooldown or
+  oversized Groq request can still reach a configured OpenRouter key.
+- Timeouts name the failing stage (metadata fetch, caption download, audio
+  conversion, document conversion, and so on) instead of a generic error.
 - Every artifact (selected deliverable, `transcript.md`, `instruction.txt`, playlist index)
   is written **atomically** (temp file + fsync + rename), so a crash cannot leave a
   half file.
@@ -307,7 +326,7 @@ Copy `.env.example` to `.env` and fill in only what you need.
 | Run stops mid-way | You pressed Stop, or a chunk failed | State is preserved. **Retry** continues from the last good stage |
 | `Failed` with `retryable` | A transient error | **Retry** |
 | No captions | Video has no captions | The engine falls back to Groq, then offline |
-| Transcript not English | Translation failed or exceeded the 60,000-char cap | The run fails without saving non-English text; retry with working translation access or an English caption track |
+| Transcript not English | Translation failed; check the translation provider and shared rate state | The run fails without saving non-English text; retry with working translation access or an English caption track. Long transcripts now resume instead of hitting a character cutoff |
 | Output looks incomplete or copied | The model response failed format or synthesis checks | The app attempts one rewrite; if it still fails, the run is marked failed rather than saved |
 | Chunk evidence looks partial | A deep-extraction run was interrupted | Re-run; it resumes from the last completed chunk |
 

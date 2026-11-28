@@ -11,6 +11,8 @@ import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 
+import vslib as V
+
 APP_ROOT = Path(__file__).resolve().parent.parent
 DOCS_DIR = APP_ROOT / "data" / "documents"
 REGISTRY = APP_ROOT / "data" / "documents.json"
@@ -51,8 +53,7 @@ def load_registry():
 
 
 def save_registry(data):
-    REGISTRY.parent.mkdir(parents=True, exist_ok=True)
-    REGISTRY.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    V.atomic_json_write(REGISTRY, data)
 
 
 def list_documents(include_removed=False):
@@ -81,12 +82,15 @@ def to_markdown(path, out):
     return None
 
 
-def register(path, owner=None, force=False):
+def register(path, owner=None, force=False, topic=None):
     """Copy, classify, hash, convert. Returns (entry, duplicate_flag)."""
     path = Path(path)
     digest = sha256(path)
     existing = find_by_hash(digest)
     if existing and not force:
+        if topic and not existing.get("topic"):
+            existing["topic"] = topic
+            save_registry(load_registry())
         return existing, True
     DOCS_DIR.mkdir(parents=True, exist_ok=True)
     dest = DOCS_DIR / (digest[:12] + path.suffix.lower())
@@ -99,12 +103,26 @@ def register(path, owner=None, force=False):
         "path": str(dest.relative_to(APP_ROOT)),
         "converted": str(converted.relative_to(APP_ROOT)) if converted else None,
         "owner": owner, "created": now(), "removed": False,
+        "topic": str(topic or "").strip()[:120],
     }
     data = load_registry()
     data["documents"] = [r for r in data.get("documents", []) if r.get("id") != entry["id"]]
     data["documents"].append(entry)
     save_registry(data)
     return entry, bool(existing)
+
+
+def rename(doc_id, name):
+    name = str(name or "").strip()
+    if not name:
+        return None
+    data = load_registry()
+    for row in data.get("documents", []):
+        if row.get("id") == doc_id:
+            row["name"] = name[:200]
+            save_registry(data)
+            return row
+    return None
 
 
 def mark_removed(doc_id):

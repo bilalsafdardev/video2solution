@@ -1,9 +1,10 @@
 // Shared state and tiny helpers for all UI components.
 const baseState = {
-  items: [], docs: [], badges: { stages: {}, states: {} },
-  current: null, currentDoc: null, activeTab: 'output', selectedFiles: [],
+  items: [], docs: [], groups: [], badges: { stages: {}, states: {} },
+  current: null, currentDoc: null, leafOpen: false, leafText: '',
+  activeTab: 'output', selectedFiles: [],
   hiddenVideos: new Set(), hiddenDocs: new Set(), hiddenPlaylists: new Set(),
-  filterStage: 'all', filterType: 'all', category: 'all', playlist: 'all', moreOpen: false,
+  filterStage: 'all', filterType: 'all', category: 'all', playlist: 'all', moreOpen: false, groupsOpen: false, newGroupKind: 'documents',
   collapsed: new Set(), expanded: new Set(),
   query: '', jobs: [], jobId: null, finishedJob: null,
   drawer: null, menu: null, dialog: null, notice: '', noticeKind: '',
@@ -68,8 +69,26 @@ export function displayedStage(item) {
   const stage = item.stage || 'queued'
   return RUNNING_STAGES.has(stage) && !jobFor(item.slug) ? 'interrupted' : stage
 }
+export const GROUP_KINDS = ['documents', 'courses', 'playlists', 'shorts', 'videos']
+export const KIND_TO_CATEGORY = {
+  documents:'documents', courses:'courses', playlists:'playlists',
+  shorts:'short', videos:'long',
+}
+
+export function groupFor(value) {
+  const key = String(value || '')
+  if (!key) return null
+  return (S.groups || []).find(g => g.id === key || g.name === key) || null
+}
+
 export function categoryOf(i) {
   if (i.is_playlist || i.parent) return 'playlists'
+  // A group decides the section. Workflow B documents without a group are not videos.
+  const group = groupFor(i.group)
+  if (group) {
+    return KIND_TO_CATEGORY[group.kind] || 'documents'
+  }
+  if (i.workflow === 'B') return 'documents'
   const d = Number(i.duration) || 0
   const t = (i.title || '').toLowerCase()
   if (/\b(course|bootcamp|workshop|masterclass|full course)\b/.test(t) || d >= 1800) return 'courses'

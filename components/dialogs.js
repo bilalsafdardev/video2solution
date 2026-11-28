@@ -19,6 +19,7 @@ function entriesFor(menu, actions) {
     const item = menu.item
     return [
       {label:'Select / open reader', action:() => actions.select(item.slug)},
+      {label:'Rename title…', action:() => actions.rename('item', item.slug, item.title)},
       {label:'Hide this video', action:() => actions.hide(item.slug)},
       {label:'Playlist: group with parent', action:() => actions.group(item.slug)},
       {label:'Rerun whole process', action:() => actions.rerun(item.slug, 'all')},
@@ -30,10 +31,29 @@ function entriesFor(menu, actions) {
   }
   if (menu.kind === 'playlist') {
     return [
+      {label:'Rename playlist…', action:() => actions.rename('playlist', menu.playlist, menu.title)},
       {label:'Filter to this playlist', action:() => actions.filterPlaylist(menu.playlist)},
       {label:'Hide entire playlist', action:() => actions.hidePlaylist(menu.playlist)},
       {label:'Rerun all in playlist', action:() => actions.rerunBatch(menu.playlist)},
       {label:'Remove playlist…', danger:true, action:() => actions.remove(menu.playlist)},
+    ]
+  }
+  if (menu.kind === 'document') {
+    return [
+      {label:'Open document', action:() => actions.selectDoc(menu.doc.id)},
+      {label:'Rename document…', action:() => actions.rename('document', menu.doc.id, menu.doc.name)},
+    ]
+  }
+  if (menu.kind === 'group') {
+    return [
+      {label:'Rename group…', action:() => actions.rename('group', menu.group.id, menu.group.name)},
+      {label:'Delete group…', danger:true, action:() => actions.deleteGroup(menu.group.id)},
+    ]
+  }
+  if (menu.kind === 'mobile') {
+    return [
+      {label:'Manual', action:() => actions.openDrawer('manual')},
+      {label:'Trash', action:() => actions.openDrawer('trash')},
     ]
   }
   if (menu.kind === 'badge') {
@@ -105,11 +125,13 @@ export function ActionMenu({menu, actions}) {
 export function ConfirmationDialog({dialog, onResolve}) {
   const ref = useRef(null)
   const [instruction, setInstruction] = useState(dialog?.instruction || '')
+  const [name, setName] = useState(dialog?.value || '')
   const [validationError, setValidationError] = useState('')
 
   useEffect(() => {
     if (!dialog) return
     setInstruction(dialog.instruction || '')
+    setName(dialog.value || '')
     setValidationError('')
     const previous = document.activeElement
     const node = ref.current
@@ -168,6 +190,19 @@ export function ConfirmationDialog({dialog, onResolve}) {
                     }}>
               Run with this intention
             </button>
+          </div>`
+          : dialog.type === 'prompt' ? html`
+          <label htmlFor="rename-value">${dialog.message}</label>
+          <input id="rename-value" type="text" value=${name}
+                 onChange=${event => setName(event.target.value)} />
+          ${validationError && html`<p className="field-error" role="alert">${validationError}</p>`}
+          <div className="actions">
+            <button className="btn" type="button" onClick=${() => onResolve(null)}>Cancel</button>
+            <button className="btn primary" type="button"
+                    onClick=${() => {
+                      if (!name.trim()) { setValidationError('Enter a name first.'); return }
+                      onResolve(name.trim())
+                    }}>${dialog.confirmLabel || 'Save'}</button>
           </div>`
           : html`
           <p>${dialog.message}</p>
