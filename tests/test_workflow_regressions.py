@@ -366,8 +366,11 @@ class PromptRegressionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             raw = Path(tmp) / "guide.pdf"
             raw.write_bytes(b"not markdown")
+            converted = Path(tmp) / "converted.md"
+            converted.write_text("Converted document text", encoding="utf-8")
             entry = {"id": "bundle-1", "name": "guide.pdf", "type": "PDF",
-                     "sha256": "abc", "path": "inputs/guide.pdf", "converted": None}
+                     "sha256": "abc", "path": "inputs/guide.pdf",
+                     "converted": str(converted), "convert_status": "ok"}
 
             with patch.object(pipeline.U, "store", return_value=[entry]) as store, \
                  patch.object(pipeline.D, "register") as register, \

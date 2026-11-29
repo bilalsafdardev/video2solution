@@ -46,6 +46,7 @@ def main():
         out = item / out
     if not DB.is_complete(text, meta["intent"]):
         raise SystemExit("deliverable failed the completion check — not written")
+    V.backup_before_overwrite(out)
     V.atomic_write_text(out, text)
     print(json.dumps({"ok": True, "prompt": str(out), "output_file": out.name,
                       "output_type": meta["intent"], "chars": len(text),

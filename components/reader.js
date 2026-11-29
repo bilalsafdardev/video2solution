@@ -144,6 +144,7 @@ export function Reader({actions}) {
                     onClick=${() => setLimit(n => n + LEAF_WINDOW)}>Load more lines</button>`}
           ${!S.leafText && html`<div className="empty-state">No source text is available for this item.</div>`}
         </div>`}
+      ${data.warnings?.length && html`<div className="warn-note" role="status">${data.warnings.join(' ')}</div>`}
       <div className="doc-pane" role="tabpanel" tabIndex="0">
         ${documentBody(data.text || '', activeTab, actions)}
       </div>`}`

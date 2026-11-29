@@ -318,6 +318,7 @@ def build_command(fields, attachments, script, force):
             cmd += ["--target", "Hermes"]
         for key, flag in (("url", "--url"), ("workflow", "--workflow"), ("engine", "--engine"),
                           ("target", "--target"), ("step", "--step"),
+                          ("slug", "--slug"),
                           ("output_type", "--output-type"),
                           ("playlist_mode", "--playlist-mode"),
                           ("group", "--group"), ("group_kind", "--group-kind")):
@@ -431,9 +432,12 @@ def retry_fields(slug):
     intake = V.read_json(item / "intake.json", {}) or {}
     instr_file = item / "instruction.txt"
     instruction = instr_file.read_text(encoding="utf-8") if instr_file.is_file() else intake.get("instructions", "")
-    step = "prompt" if (item / "transcript.md").is_file() else "all"
+    transcript = (item / "transcript.md").is_file()
+    saved_files = st.get("input_files") or []
+    step = "prompt" if transcript or saved_files else "all"
     return {"url": intake.get("url") or st.get("url") or "", "instruction": instruction,
             "instructions": instruction, "workflow": st.get("workflow", "A"),
+            "slug": item.name,
             "engine": intake.get("engine_requested") or st.get("engine") or "auto",
             "deep": bool(st.get("deep")), "step": step,
             "output_type": st.get("output_type", "auto")}
@@ -706,6 +710,7 @@ class Handler(BaseHTTPRequestHandler):
                                         "state": st.get("state"), "stage": st.get("stage"),
                                         "workflow": st.get("workflow"), "url": st.get("url"),
                                         "prompt": st.get("prompt"), "error": st.get("error"),
+                                        "warnings": st.get("warnings") or [],
                                         "output_type": st.get("output_type", "prompt"),
                                         "output_file": st.get("output_file", "PROMPT.md"),
                                         "duplicate": st.get("duplicate"), "retryable": st.get("retryable", False)})
@@ -870,6 +875,7 @@ class Handler(BaseHTTPRequestHandler):
                         results.append({"slug": slug, "ok": False, "error": "item not found"})
                         continue
                     instruction = str(override)
+                    V.backup_before_overwrite(item / "instruction.txt")
                     try:
                         (item / "instruction.txt").write_text(instruction, encoding="utf-8")
                     except OSError as exc:
@@ -906,6 +912,11 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/api/remove":
             body = self.body_json()
             slug = str(body.get("slug") or "")
+            with JLOCK:
+                busy = any(j.get("slug") == slug and j.get("state") == "running"
+                           for j in JOBS.values())
+            if busy:
+                return self.send_json(409, {"ok": False, "error": "a run is still active for this item"})
             item = find_item(slug)
             if not item:
                 return self.send_json(404, {"ok": False, "error": "item not found"})
@@ -921,16 +932,7 @@ class Handler(BaseHTTPRequestHandler):
             for d in D.list_documents():
                 if d.get("owner") == slug:
                     D.mark_removed(d["id"])
-            red = APP / "data" / "records.json"
-            if red.is_file():
-                try:
-                    data = json.loads(red.read_text(encoding="utf-8"))
-                    for r in data.get("records", []):
-                        if r.get("slug") == slug:
-                            r["removed"] = True
-                    red.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-                except ValueError:
-                    pass
+            V.record(slug, removed=True)
             publish("library", {"changed": True, "slug": slug})
             return self.send_json(200, {"ok": True, "slug": slug, "moved_to": str(dest.relative_to(APP))})
         self.send_json(404, {"ok": False, "error": "unknown route"})

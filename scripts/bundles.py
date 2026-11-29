@@ -64,13 +64,23 @@ def store(item, files):
         if not dest.exists():
             shutil.copy2(source, dest)
         converted = converted_dir / f"{digest[:12]}.md"
+        convert_status, reason = "ok", ""
         if not converted.is_file():
-            D.to_markdown(dest, converted)
+            if not shutil.which("markitdown"):
+                convert_status, reason = "missing_tool", "markitdown is not installed"
+            else:
+                try:
+                    result = D.to_markdown(dest, converted)
+                    if not result or not converted.is_file() or converted.stat().st_size == 0:
+                        convert_status, reason = "empty", "no usable text extracted"
+                except Exception as exc:
+                    convert_status, reason = "error", str(exc)[:200]
         entries.append({
             "id": digest[:12], "name": dest.name, "type": D.classify(dest.name),
             "bytes": dest.stat().st_size, "sha256": digest,
             "path": f"{INPUT_DIR}/{dest.name}",
-            "converted": str(converted) if converted.is_file() else None,
+            "converted": str(converted.relative_to(item)) if convert_status == "ok" else None,
+            "convert_status": convert_status, "reason": reason,
         })
     return entries
 

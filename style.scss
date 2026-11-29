@@ -242,6 +242,7 @@ select { min-width:0; text-overflow:ellipsis; appearance:auto }
 .leaf-line-text { white-space:pre-wrap; overflow-wrap:anywhere }
 .cite { font:inherit; color:var(--color-link); background:var(--color-board); border:var(--space-0) solid var(--color-rule); border-radius:var(--radius-sm); padding:0 var(--space-1); cursor:pointer }
 .leaf-more { margin-top:var(--space-2) }
+.warn-note { background:var(--color-board); border:var(--space-0) solid var(--color-failed); border-radius:var(--radius-sm); padding:var(--space-2) var(--space-3); margin-bottom:var(--space-3); font-size:var(--fs-xs); color:var(--color-failed) }
 .file-section { margin-bottom:var(--space-4) }
 .file-section-head { display:flex; align-items:center; gap:var(--space-2); font-size:var(--fs-base); font-weight:700; margin-bottom:var(--space-2) }
 .frow { display:flex; justify-content:space-between; gap:var(--space-2); border:var(--space-0) solid var(--line); border-radius:var(--radius-md); padding:var(--space-3); margin-bottom:var(--space-2); background:var(--color-paper) }

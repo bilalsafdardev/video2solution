@@ -4,15 +4,21 @@
 Single source of truth per item = status.json. Atomic writes everywhere.
 Library root: $VS_LIBRARY or ~/Projects/video2solution/library.
 """
+import fcntl
 import json
 import os
 import re
+import shutil
 import tempfile
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
 APP_ROOT = Path(__file__).resolve().parent.parent
+RECORDS = APP_ROOT / "data" / "records.json"
+_RECORD_THREAD_LOCK = threading.Lock()
+_STATUS_THREAD_LOCK = threading.Lock()
 YOUTUBE_HOSTS = frozenset({"youtube.com", "www.youtube.com", "m.youtube.com",
                            "music.youtube.com", "youtu.be"})
 
@@ -76,6 +82,42 @@ DONE_STATES = {"understanding", "blueprint-ready", "building", "verifying", "don
 
 def now_iso():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def load_records(path=None):
+    path = Path(path or RECORDS)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    data.setdefault("records", [])
+    return data
+
+
+def save_records(data, path=None):
+    atomic_json_write(Path(path or RECORDS), data)
+
+
+def record(slug, records=None, **fields):
+    """Append/update one run record under both a thread lock and flock."""
+    path = Path(records or RECORDS)
+    lock_path = path.with_name(".records.lock")
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with _RECORD_THREAD_LOCK, lock_path.open("a", encoding="utf-8") as lockfile:
+        fcntl.flock(lockfile.fileno(), fcntl.LOCK_EX)
+        try:
+            data = load_records(path)
+            rows = data["records"]
+            row = next((r for r in rows if r.get("slug") == slug), None)
+            if not row:
+                row = {"slug": slug, "created": now_iso()}
+                rows.append(row)
+            row.update(fields)
+            row["updated"] = now_iso()
+            save_records(data, path)
+            return row
+        finally:
+            fcntl.flock(lockfile.fileno(), fcntl.LOCK_UN)
 
 
 def atomic_json_write(path: Path, data):
@@ -147,17 +189,46 @@ def load_status(item: Path) -> dict:
     return read_json(Path(item) / "status.json", {}) or {}
 
 
-def set_state(item: Path, state: str, **extra):
+def backup_before_overwrite(path):
+    """Keep the previous version of any file we are about to replace."""
+    path = Path(path)
+    if not path.is_file():
+        return None
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
+    dest = path.parent / "history" / stamp / path.name
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(path, dest)
+    return dest
+
+
+def resolve_item_path(item, path):
+    """Old status files hold absolute paths; new ones are item-relative."""
+    candidate = Path(str(path or ""))
+    return candidate if candidate.is_absolute() else Path(item) / candidate
+
+
+def update_status(item: Path, change):
+    """Read-modify-write status.json under a file lock (and a thread lock)."""
     item = Path(item)
-    st = load_status(item)
-    st.update(extra)
-    st["state"] = state
-    st["updated"] = now_iso()
-    hist = st.get("history", [])
-    hist.append({"state": state, "at": st["updated"]})
-    st["history"] = hist[-50:]
-    atomic_json_write(item / "status.json", st)
-    return st
+    lock = item / "status.json.lock"
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    with _STATUS_THREAD_LOCK, lock.open("a", encoding="utf-8") as handle:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        try:
+            st = dict(change(load_status(item)))
+            st["state"] = st.get("state") or "queued"
+            st["updated"] = now_iso()
+            hist = st.get("history", [])
+            hist.append({"state": st["state"], "at": st["updated"]})
+            st["history"] = hist[-50:]
+            atomic_json_write(item / "status.json", st)
+            return st
+        finally:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
+def set_state(item: Path, state: str, **extra):
+    return update_status(item, lambda st: {**st, **extra, "state": state})
 
 
 def find_by_video_id(library: Path, video_id: str):

@@ -44,7 +44,7 @@ try {
   S.leafOpen = true
   S.leafText = Array.from({length: 900}, (_, i) => `source line ${i + 1}`).join('\n')
     + '\n<img src=x onerror=alert(1)>'
-  S.reader = {title: 'Demo note', kind: 'note', text:
+  S.reader = {title: 'Demo note', kind: 'note', warnings: ['2 of 3 files could not be read: bad.pdf (no tool)'], text:
     '# Demo\n\nCheck [transcript, line 412] and [reference.md, line 3].\n'}
   S.leafTarget = null
   S.leafStart = 1
@@ -53,6 +53,15 @@ try {
   const actions = {show() {}, toggleLeaf() {},
     openSource(name, line) { opened.push([name, line])}}
   const nodes = visit(Reader({actions}))
+  const strings = []
+  const collect = node => {
+    if (typeof node === 'string') strings.push(node)
+    else if (Array.isArray(node)) node.forEach(collect)
+    else if (node && typeof node === 'object') (node.children || []).forEach(collect)
+  }
+  collect(nodes)
+  assert.ok(strings.some(s => s.includes('could not be read')),
+    'unreadable-file warnings are visible in the reader')
 
   const lines = nodes.filter(n => n.type === 'div' && n.props.className === 'leaf-line')
   assert.equal(lines.length, 200, 'source leaf shows one 200-line window')

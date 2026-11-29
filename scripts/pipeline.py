@@ -39,37 +39,15 @@ def now():
 
 
 def load_records():
-    if RECORDS.is_file():
-        try:
-            return json.loads(RECORDS.read_text(encoding="utf-8"))
-        except ValueError:
-            pass
-    return {"records": []}
+    return V.load_records(RECORDS)
 
 
 def save_records(data):
-    RECORDS.parent.mkdir(parents=True, exist_ok=True)
-    V.atomic_json_write(RECORDS, data)
+    V.save_records(data, RECORDS)
 
 
 def record(slug, **fields):
-    lock_path = RECORDS.with_name(".records.lock")
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
-    with _RECORD_THREAD_LOCK, lock_path.open("a", encoding="utf-8") as lockfile:
-        fcntl.flock(lockfile.fileno(), fcntl.LOCK_EX)
-        try:
-            data = load_records()
-            rows = data.setdefault("records", [])
-            row = next((r for r in rows if r.get("slug") == slug), None)
-            if not row:
-                row = {"slug": slug, "created": now()}
-                rows.append(row)
-            row.update(fields)
-            row["updated"] = now()
-            save_records(data)
-            return row
-        finally:
-            fcntl.flock(lockfile.fileno(), fcntl.LOCK_UN)
+    return V.record(slug, records=RECORDS, **fields)
 
 
 def progress(message):
@@ -85,7 +63,33 @@ signal.signal(signal.SIGINT, stop_handler)
 
 
 def save_instruction(item, instruction):
+    V.backup_before_overwrite(item / "instruction.txt")
     V.atomic_write_text(item / "instruction.txt", instruction)
+
+
+BAD_CONVERSIONS = {"missing_tool", "empty", "timeout", "error"}
+
+
+def conversion_warnings(entries):
+    entries = list(entries or [])
+    failed = [e for e in entries if e.get("convert_status") in BAD_CONVERSIONS]
+    if not failed:
+        return []
+    detail = ", ".join(f"{e.get('name')} ({e.get('reason') or e.get('convert_status')})"
+                       for e in failed)
+    return [f"{len(failed)} of {len(entries)} files could not be read: {detail}"]
+
+
+def saved_converted(item, entries):
+    """Resolve both new item-relative and old absolute converted paths."""
+    paths = []
+    for entry in entries or []:
+        if not entry.get("converted"):
+            continue
+        path = V.resolve_item_path(item, entry["converted"])
+        if path.is_file():
+            paths.append(str(path))
+    return paths
 
 
 def simple_prompt(item, instruction, workflow, docs=(), target="AI agent", deep=False,
@@ -116,6 +120,7 @@ def run_prompt_master(item, instruction, docs, target, enabled, workflow="A", de
         if not DB.is_complete(text, meta["intent"]):
             raise RuntimeError("deliverable failed the completion check — not marked ready")
         output_file = DB.OUTPUT_FILES[meta["intent"]]
+        V.backup_before_overwrite(item / output_file)
         V.atomic_write_text(item / output_file, text)
         return _pm_result(meta, output_file=output_file)
     resolved_type = DB.resolve_output_type(output_type, instruction)
@@ -144,7 +149,7 @@ def run_prompt_master(item, instruction, docs, target, enabled, workflow="A", de
 
 def process_one(url, instruction, workflow, engine, docs, use_pm, target,
                 step, force, library, playlist_mode, deep=False, output_type="auto",
-                playlist_parent=None, group=None, group_kind=None):
+                playlist_parent=None, group=None, group_kind=None, slug=None):
     if url and not V.valid_youtube_url(url):
         return {"ok": False, "error": "invalid YouTube URL", "reason": "invalid YouTube URL"}
     library = Path(library)
@@ -157,7 +162,17 @@ def process_one(url, instruction, workflow, engine, docs, use_pm, target,
     elif group:
         G.ensure(group, group_kind or "videos")
     duplicate = False
-    if workflow == "A" and url:
+    prior, existing = {}, False
+    if workflow == "A" and url and step not in ("all", "transcribe") and slug:
+        # A slug rerun is local: no metadata call, no network.
+        item = library / Path(slug).name
+        if not item.is_dir():
+            return {"ok": False, "error": "item not found"}
+        V.set_state(item, V.load_status(item).get("state", "queued"),
+                    output_type=output_type,
+                    **({"playlist_parent": playlist_parent} if playlist_parent else {}))
+        result = {"ok": True, "slug": item.name, "duplicate": False, "step": step}
+    elif workflow == "A" and url:
         progress("Reading video details")
         meta = I.yt_meta(url)
         vid = meta.get("id")
@@ -202,17 +217,25 @@ def process_one(url, instruction, workflow, engine, docs, use_pm, target,
             result = {"ok": True, "slug": item.name, "duplicate": False, "step": step}
     else:
         progress("Preparing uploaded files")
-        slug = f"{V.slugify(instruction[:60])}-direct"
-        item = library / slug
+        slug = slug or f"{V.slugify(instruction[:60])}-direct"
+        item = library / Path(slug).name
+        existing = item.is_dir()
+        prior = V.load_status(item) if existing else {}
+        duplicate = existing and not force and (item / "instruction.txt").is_file()
         item.mkdir(parents=True, exist_ok=True)
-        duplicate = (item / "instruction.txt").is_file() and not force
-        V.set_state(item, "queued", stage="documents", workflow="B",
-                    url=None, instructions=instruction, removed=False,
-                    title=bundle_title or (instruction.strip()[:80] or slug),
-                    output_type=output_type,
-                    bundle='documents' if workflow == "B" else None,
-                    input_files=[], outputs=[], group=group,
-                    **({"playlist_parent": playlist_parent} if playlist_parent else {}))
+        if existing:
+            # A rerun keeps the saved bundle, title, group and outputs until success.
+            V.set_state(item, prior.get("state", "queued"), stage="documents",
+                        workflow="B", duplicate=duplicate, error=None,
+                        output_type=output_type,
+                        **({"playlist_parent": playlist_parent} if playlist_parent else {}))
+        else:
+            V.set_state(item, "queued", stage="documents", workflow="B",
+                        url=None, instructions=instruction, removed=False,
+                        title=bundle_title or (instruction.strip()[:80] or item.name),
+                        output_type=output_type, bundle="documents",
+                        input_files=[], outputs=[], group=group,
+                        **({"playlist_parent": playlist_parent} if playlist_parent else {}))
         result = {"ok": True, "slug": item.name, "duplicate": duplicate,
                   "reason": "same instruction already exists — redo with force" if duplicate else None}
         if step == "transcribe":
@@ -224,11 +247,17 @@ def process_one(url, instruction, workflow, engine, docs, use_pm, target,
 
     if step in ("all", "documents"):
         progress("Extracting supporting documents")
+        warnings = []
         entries, dup_docs, registered = [], [], []
         if workflow == "B":
-            registered = U.store(item, docs)
-            entries = [{"id": e["id"], "name": e["name"], "type": e["type"]}
-                       for e in registered]
+            saved = list(prior.get("input_files") or []) if existing else []
+            if docs:
+                registered = U.store(item, docs)
+                known = {str(e.get("sha256")) for e in saved if e.get("sha256")}
+                entries = saved + [e for e in registered
+                                   if not e.get("sha256") or e["sha256"] not in known]
+            else:
+                entries = saved
         else:
             for doc in docs:
                 entry, dup = D.register(doc, owner=item.name, force=force, topic=group)
@@ -236,20 +265,18 @@ def process_one(url, instruction, workflow, engine, docs, use_pm, target,
                 entries.append({"id": entry["id"], "name": entry["name"], "type": entry["type"]})
                 if dup:
                     dup_docs.append(entry["id"])
-        converted = []
-        for entry in registered:
-            converted_path = entry.get("converted")
-            if converted_path:
-                path = Path(converted_path)
-                if not path.is_absolute():
-                    path = APP_ROOT / path
-                if path.is_file():
-                    converted.append(str(path))
+        converted = saved_converted(item, entries if workflow == "B" else registered)
+        warnings = conversion_warnings(registered if workflow == "B" else [])
+        if workflow == "B" and docs and not converted:
+            reason = "; ".join(str(e.get("reason") or e.get("convert_status") or "unreadable")
+                               for e in registered) or "no usable text in any upload"
+            raise RuntimeError("no source file could be read: " + reason)
         V.set_state(item, "understanding", stage="documents", workflow=workflow,
                     documents=entries, duplicate_docs=dup_docs,
                     duplicate=duplicate or bool(dup_docs), error=None,
-                    input_files=registered if workflow == "B" else [],
-                    bundle='documents' if workflow == "B" else None,
+                    warnings=warnings,
+                    input_files=entries if workflow == "B" else [],
+                    bundle="documents" if workflow == "B" else None,
                     group=group,
                     output_type=output_type,
                     **({"playlist_parent": playlist_parent} if playlist_parent else {}))
@@ -260,30 +287,32 @@ def process_one(url, instruction, workflow, engine, docs, use_pm, target,
 
     if step in ("all", "prompt"):
         progress("Building Markdown deliverable")
+        status_warnings = list(V.load_status(item).get("warnings") or [])
         if step == "prompt":
-            converted = []
             saved = V.load_status(item)
             if workflow == "B":
-                for entry in saved.get("input_files") or []:
-                    path = Path(entry.get("converted") or "")
-                    if path.is_file():
-                        converted.append(str(path))
+                entries = saved.get("input_files") or []
+                converted = saved_converted(item, entries)
+                status_warnings += conversion_warnings(entries)
             else:
+                converted = []
                 saved_ids = {entry.get("id") for entry in saved.get("documents", [])}
                 for entry in D.list_documents():
                     converted_path = entry.get("converted")
                     if entry.get("id") in saved_ids and converted_path:
-                        path = Path(converted_path)
-                        if not path.is_absolute():
-                            path = APP_ROOT / path
+                        path = V.resolve_item_path(item, converted_path)
                         if path.is_file():
                             converted.append(str(path))
         pm = run_prompt_master(item, instruction, converted, target, use_pm, workflow, deep,
                                output_type)
         state_fields = {"prompt": pm["prompt"], "output_file": pm["output_file"],
                         "output_type": pm["output_type"], "error": None, "deep": bool(deep)}
-        if pm.get("warnings"):
-            state_fields["warnings"] = pm["warnings"]
+        combined_warnings = list(dict.fromkeys(
+            status_warnings
+            + (warnings if step in ("all", "documents") else [])
+            + list(pm.get("warnings") or [])))
+        if combined_warnings:
+            state_fields["warnings"] = combined_warnings
         if pm.get("citations"):
             state_fields["citations"] = pm["citations"]
         if pm.get("chunks"):
@@ -374,12 +403,14 @@ def run(args):
                        args.force, library, args.playlist_mode, getattr(args, "deep", False),
                        getattr(args, "output_type", "auto"),
                        group=getattr(args, "group", None),
-                       group_kind=getattr(args, "group_kind", None))
+                       group_kind=getattr(args, "group_kind", None),
+                       slug=getattr(args, "slug", None) or None)
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--url", default="")
+    ap.add_argument("--slug", default="")
     ap.add_argument("--instruction", required=True)
     ap.add_argument("--workflow", choices=["A", "B"], default="A")
     ap.add_argument("--engine", default="auto")

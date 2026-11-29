@@ -109,7 +109,7 @@ const actions = {
           S.reader = {...S.reader, files:[]}
         } else {
           const result = await api('/api/item?slug=' + encodeURIComponent(S.current))
-          S.reader = {...S.reader, files:result.files || []}
+          S.reader = {...S.reader, files:result.files || [], warnings:result.warnings || []}
         }
       } else {
         const path = S.currentDoc
@@ -117,6 +117,10 @@ const actions = {
           : `/api/${tab === 'output' ? 'output' : 'transcript'}?slug=` + encodeURIComponent(S.current)
         const result = await api(path)
         S.reader = {...S.reader, text:result.ok ? result.text : `No ${tab} yet — ${result.error || 'pending'}`}
+        if (!S.currentDoc) {
+          const info = await api('/api/item?slug=' + encodeURIComponent(S.current))
+          S.reader = {...S.reader, warnings:info.warnings || []}
+        }
       }
     } catch (error) {
       S.reader = {...S.reader, text:`Could not load ${tab}: ${error.message}`, files:[]}

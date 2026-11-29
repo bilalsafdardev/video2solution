@@ -63,7 +63,9 @@ export function Intake({actions}) {
       const result = await post('/api/duplicate', {url: data.url, hashes})
       if (!force && (result.duplicate_url || result.documents?.length || result.bundle)) {
         setDuplicate(true)
-        const count = (result.documents?.length || 0) + (result.bundle ? (result.bundle.files?.length || 1) : 0)
+        const count = (result.duplicate_url ? 1 : 0)
+          + (result.documents?.length || 0)
+          + (result.bundle ? (result.bundle.files?.length || 1) : 0)
         say(`Possible duplicate: ${count} file(s) already in a run.`, 'err')
         return
       }
