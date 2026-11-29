@@ -1,3 +1,5 @@
+ARCHIVED 2026-11-29: historical, may be stale; the code is the source of truth.
+
 # video2solution — North Star & Build SOP
 
 > **The contract for this project.** Read fully before acting. Every step has a

@@ -1,3 +1,5 @@
+ARCHIVED 2026-11-29: historical, may be stale; the code is the source of truth.
+
 # Video2Solution UI and Transcription Improvements
 
 ## Intent

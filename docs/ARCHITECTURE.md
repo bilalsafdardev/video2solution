@@ -1,5 +1,13 @@
 # video2solution — Architecture and Workflow Review Package
 
+> **ACCURACY BANNER (2026-11-29):** This is a historical review package. Verify every claim against the code and tests before relying on it. Known inaccuracies (details in `docs/IMPROVEMENT_PLAN.md`):
+> 1. **Workflow B rerun wipes inputs** — `scripts/pipeline.py::process_one` resets `input_files=[]`/`outputs=[]` before a `prompt` rerun reads them.
+> 2. **Chunked citations restart per chunk** — `scripts/chunk_extractor.py::extract_chunk` calls `scripts/extract_intent.py::extract_intent`, which renumbers from line 1 per chunk.
+> 3. **`data/records.json` written without a lock by the server** — `server.py::Handler.do_POST` (`/api/remove`) uses `write_text`, while `scripts/pipeline.py::record` uses `flock`.
+> 4. **Workflow A attachments invisible in the UI** — `D.register(owner=item.name)` hides them from `/api/documents`; only Workflow B has legacy bundle mapping.
+> 5. **Inconsistent state vocabulary** — `scripts/vslib.py` defines both `STAGES` and `STATES`/`DONE_STATES`; `scripts/pipeline.py` mixes them.
+> Also stale: the styling table below calls `style.scss` a compiled source. `style.css` is the only shipped stylesheet; there is no SCSS compiler.
+
 Status: working architecture, prepared for external review  
 Scope: whole mini app — frontend, backend, data model, workflows, options, outputs, limits, and known tradeoffs  
 Audience: external reviewer asked to evaluate the current architecture and suggest improvements  

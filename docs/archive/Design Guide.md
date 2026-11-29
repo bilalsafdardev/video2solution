@@ -1,3 +1,5 @@
+ARCHIVED 2026-11-29: historical, may be stale; the code is the source of truth.
+
 # video2solution-ui — Build Brief & Design System
 
 *Pre-build package — read before writing code. Status: DRAFT v1, 2026-11-22.*

@@ -1,3 +1,5 @@
+ARCHIVED 2026-11-29: historical, may be stale; the code is the source of truth.
+
 # Upgrade Plan — manual, trash purge, live UI, frontend stack
 
 Status: **COMPLETE** — all five workstreams shipped on branch `upgrade/manual-trash-live-ui`.

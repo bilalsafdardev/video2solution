@@ -1,3 +1,5 @@
+ARCHIVED 2026-11-29: historical, may be stale; the code is the source of truth.
+
 # Video2Solution, Acetate Manual redesign (short design)
 
 Approved direction: the acetate manual from the Hallmark/Impeccable direction round on 2026-11-28.

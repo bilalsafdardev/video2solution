@@ -1,3 +1,5 @@
+ARCHIVED 2026-11-29: historical, may be stale; the code is the source of truth.
+
 # Design references used — video2solution
 
 Date: 2026-11-22. Scope: this project only.

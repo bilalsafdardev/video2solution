@@ -1,3 +1,5 @@
+ARCHIVED 2026-11-29: historical, may be stale; the code is the source of truth.
+
 # Final plan: independent audit fixes (2026-11-28)
 
 Sources: four fresh-context reviewers against http://127.0.0.1:8765/ (design, architecture, UX, a11y/perf).

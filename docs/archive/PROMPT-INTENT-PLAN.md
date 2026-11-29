@@ -1,3 +1,5 @@
+ARCHIVED 2026-11-29: historical, may be stale; the code is the source of truth.
+
 # Prompt intent and rerun plan
 
 **Status: proposed only — no code change is approved by this document.**

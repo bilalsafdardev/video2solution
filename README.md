@@ -69,14 +69,14 @@ ends in `-direct`.
 | Path | Purpose |
 |---|---|
 | `index.html` | shell only; loads external CSS + JS modules |
-| `style.scss` / `style.css` | source style file / served copy |
-| `app.js`, `components/` | component-based frontend (vanilla ES modules) |
-| `components/react-library.js` | React 18 library surface (used when `vendor/` loads) |
+| `style.css` | only stylesheet (no SCSS compiler) |
+| `app.js`, `components/` | React/htm frontend modules (plain ES modules, no build step) |
+| `components/react-library.js` | React 18 library surface |
 | `vendor/react/` | vendored React 18.3.1 + ReactDOM + htm — no build step, no CDN |
 | `components/live.js` | SSE (`/api/events`) client with polling fallback |
 | `components/manual.js`, `components/trash.js` | Manual and Trash drawers |
 | `docs/USER-MANUAL.md` | in-app manual source of truth (served at `/api/manual`) |
-| `docs/UPGRADE-PLAN.md` | WS0–WS5 plan, decisions and verification checklist |
+| `docs/ARCHITECTURE.md` | architecture map (has an accuracy banner; verify in code) |
 | `.env.example` | environment template — copy to `.env` |
 | `server.py` | local HTTP backend, job registry, static routes |
 | `scripts/` | `pipeline.py`, `ingest.py`, `documents.py`, `prompt_master.py`, `extract_intent.py`, `vslib.py`, `ai_client.py`, `chunk_extractor.py`, `document_builder.py`, `trash.py`, `purge_trash.py`, `classify.py`, `state.py` |
@@ -84,9 +84,7 @@ ends in `-direct`.
 | `data/` | `documents.json`, `records.json`, copied documents |
 | `trash/` | recoverable removals |
 | `skills/prompt-master/` | stand-alone optional MIT skill (reviewed, no network) |
-| `docs/NORTH-STAR.md` | current contract §11 + build history |
 | `CHANGELOG.md` | full chronological change record |
-| `design-system/` | ui-ux-pro-max token output |
 
 ## Notes
 
@@ -100,9 +98,7 @@ ends in `-direct`.
 - Prompt generation is one local path (`scripts/document_builder.py`). The former
   prompt-master checkbox is gone because both of its branches converged on that
   builder; the CLI adapter (`--use-prompt-master`) remains for scripting.
-- Full rules and verification: `docs/NORTH-STAR.md` §11 and `CHANGELOG.md`.
-- Design references (Screenrove + Refcat, with sources and limits): `docs/DESIGN-REFERENCES.md`.
-- The frontend is **React 18, vendored** (no Node, no build step); the original vanilla
-  UI is an automatic fallback if `vendor/` is missing. The library updates live.
-- In-app manual: `docs/USER-MANUAL.md`, served at `/api/manual`. Upgrade history,
-  decisions and the verification checklist: `docs/UPGRADE-PLAN.md`.
+- Full rules and verification: `docs/ARCHITECTURE.md` and `docs/IMPROVEMENT_PLAN.md`.
+- The frontend is **React 18, vendored** (no Node, no build step); the library updates live.
+- In-app manual: `docs/USER-MANUAL.md`, served at `/api/manual`. Hardening plan and decisions:
+  `docs/IMPROVEMENT_PLAN.md`.
