@@ -14,7 +14,7 @@ Code-level review, 29 Nov 2026. Evidence tags: *read* = from reading the code (e
 
 - **D1, same source with a new instruction:** keep every deliverable as its own versioned run, or overwrite? S2 adds a safety net either way; S4 needs your answer.
 - **D2, model budget:** which provider and model will do the synthesis, what is the maximum input per call, and what monthly spend ceiling (if any) are you willing to set? Needed for S5.
-- **D3, citations:** keep `[source, line N]` only, or also add a video deep link (`t=` seconds) so a reader can check the moment in the video? S3 makes line citations correct either way.
+- **D3, citations:** keep `[source, line N]` only, or also add a video deep link (`t=` seconds) so a reader can check the moment in the video? S3 makes line citations correct either way. **Decided 2026-11-29: keep `[source, line N]` only. No deep link.**
 - **D4, test tooling:** may a dev-only browser test dependency (Playwright) be added? Needed for S6.
 - **D5, platform:** is Linux/macOS only acceptable? The code uses `fcntl` and `killpg`.
 - **D6, scope:** what does '3-class product' mean? Its answer decides which features S6 keeps.
