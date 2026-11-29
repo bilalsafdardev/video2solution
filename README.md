@@ -98,7 +98,7 @@ ends in `-direct`.
 - Prompt generation is one local path (`scripts/document_builder.py`). The former
   prompt-master checkbox is gone because both of its branches converged on that
   builder; the CLI adapter (`--use-prompt-master`) remains for scripting.
-- Full rules and verification: `docs/ARCHITECTURE.md` and `docs/IMPROVEMENT_PLAN.md`.
+- Full rules and verification: `docs/ARCHITECTURE.md` and `docs/IMPROVEMENT-PLAN.md`.
 - The frontend is **React 18, vendored** (no Node, no build step); the library updates live.
 - In-app manual: `docs/USER-MANUAL.md`, served at `/api/manual`. Hardening plan and decisions:
-  `docs/IMPROVEMENT_PLAN.md`.
+  `docs/IMPROVEMENT-PLAN.md`.

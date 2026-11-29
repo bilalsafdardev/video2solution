@@ -30,6 +30,6 @@ for f in tests/*.test.mjs tests/test_*.mjs; do node "$f"; done
 ## Map
 
 - `docs/ARCHITECTURE.md` — architecture map, with an accuracy banner; verify in code.
-- `docs/IMPROVEMENT_PLAN.md` — hardening slices, decisions D1–D6, process and report format.
+- `docs/IMPROVEMENT-PLAN.md` — hardening slices, decisions D1–D6, process and report format.
 - `docs/USER-MANUAL.md` — in-app manual, served at `/api/manual`; do not move it.
 - `style.css` — the only stylesheet; there is no SCSS compiler.

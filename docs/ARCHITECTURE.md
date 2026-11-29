@@ -1,6 +1,6 @@
 # video2solution — Architecture and Workflow Review Package
 
-> **ACCURACY BANNER (2026-11-29):** This is a historical review package. Verify every claim against the code and tests before relying on it. Known inaccuracies (details in `docs/IMPROVEMENT_PLAN.md`):
+> **ACCURACY BANNER (2026-11-29):** This is a historical review package. Verify every claim against the code and tests before relying on it. Known inaccuracies (details in `docs/IMPROVEMENT-PLAN.md`):
 > 1. **Workflow B rerun wipes inputs** — `scripts/pipeline.py::process_one` resets `input_files=[]`/`outputs=[]` before a `prompt` rerun reads them.
 > 2. **Chunked citations restart per chunk** — `scripts/chunk_extractor.py::extract_chunk` calls `scripts/extract_intent.py::extract_intent`, which renumbers from line 1 per chunk.
 > 3. **`data/records.json` written without a lock by the server** — `server.py::Handler.do_POST` (`/api/remove`) uses `write_text`, while `scripts/pipeline.py::record` uses `flock`.

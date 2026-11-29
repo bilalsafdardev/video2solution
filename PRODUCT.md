@@ -60,7 +60,7 @@ transcript, and files in the local library.
 
 - `README.md` documents the current workflows, inputs, and local app behavior.
 - `docs/USER-MANUAL.md` documents the Markdown output types and library.
-- `docs/NORTH-STAR.md` documents intended result types and workflow constraints.
+- `docs/archive/NORTH-STAR.md` documents intended result types and workflow constraints (archived, may be stale).
 
 ## Brand Commitments
 
