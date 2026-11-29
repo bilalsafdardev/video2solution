@@ -104,7 +104,7 @@ export function Manual({open}) {
 
   return html`
     <div className="panel-head">
-      <h2>User manual</h2><span className="eyebrow">docs/USER-MANUAL.md</span>
+      <h2>User manual</h2>
     </div>
     ${error ? html`<div className="empty-state">${error}</div>`
       : loading ? html`<div className="doc-pane manual-body" tabIndex="0">Loading…</div>`

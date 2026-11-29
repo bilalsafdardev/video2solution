@@ -239,6 +239,56 @@ class FrontendFeatureTests(unittest.TestCase):
         self.assertIn("download=1", source)
         self.assertIn(">Download</a>", source)
 
+    def test_every_library_section_has_add_run_control(self):
+        source = (ROOT / "components" / "react-library.js").read_text(encoding="utf-8")
+        self.assertIn('className="btn small section-add"', source)
+        self.assertIn("workflow: c[0] === 'documents' ? 'B' : 'A'", source)
+        self.assertNotIn("empty-add", source)
+
+    def test_section_add_control_sets_intake_workflow(self):
+        actions = (ROOT / "app.js").read_text(encoding="utf-8")
+        self.assertIn("if (options.workflow) S.intakeWorkflow = options.workflow", actions)
+        intake = (ROOT / "components" / "intake.js").read_text(encoding="utf-8")
+        self.assertIn("useState(S.intakeWorkflow || 'A')", intake)
+
+    def test_documents_section_shows_bundle_rows_not_input_files(self):
+        source = (ROOT / "components" / "react-library.js").read_text(encoding="utf-8")
+        self.assertIn("i.bundle === 'documents'", source)
+        self.assertIn("inputs in 1 bundle", source)
+        self.assertIn("1 collective output", source)
+        self.assertNotIn("docTopics", source)
+
+    def test_intake_has_only_the_playlist_choice(self):
+        source = (ROOT / "components" / "intake.js").read_text(encoding="utf-8")
+        self.assertIn('id="isPlaylist"', source)
+        self.assertNotIn("hermesFlavor", source)
+        self.assertNotIn('id="deep"', source)
+        self.assertNotIn("opt-in", source)
+
+    def test_smallest_type_is_readable(self):
+        css = (ROOT / "style.scss").read_text(encoding="utf-8")
+        self.assertIn("--fs-xs:14px", css)
+        self.assertNotIn("--fs-xs:13px", css)
+        self.assertIn("min-height:var(--space-7); font-size:var(--fs-xs)", css)
+
+    def test_library_copy_is_plain_language(self):
+        source = (ROOT / "components" / "react-library.js").read_text(encoding="utf-8")
+        self.assertIn("i.workflow === 'B' ? 'Files only' : 'Video link'", source)
+        self.assertNotIn("`workflow ${i.workflow}`", source)
+        self.assertIn("Nothing here yet.", source)
+
+    def test_danger_menu_item_uses_readable_class(self):
+        source = (ROOT / "components" / "dialogs.js").read_text(encoding="utf-8")
+        self.assertNotIn("style=${entry.danger", source)
+        self.assertIn("className=${entry.danger ? 'danger' : ''}", source)
+        css = (ROOT / "style.scss").read_text(encoding="utf-8")
+        self.assertIn(".menu button.danger { color:var(--color-failed); background:var(--color-board) }", css)
+
+    def test_drawers_have_no_kicker_eyebrows(self):
+        for name in ("manual", "trash"):
+            source = (ROOT / "components" / f"{name}.js").read_text(encoding="utf-8")
+            self.assertNotIn('className="eyebrow"', source)
+
     def test_group_management_lives_in_library_not_intake(self):
         intake = (ROOT / "components" / "intake.js").read_text(encoding="utf-8")
         self.assertNotIn('id="group"', intake)
@@ -249,11 +299,11 @@ class FrontendFeatureTests(unittest.TestCase):
         self.assertIn('id="newGroupKind"', library)
         self.assertIn("actions.rename('group', group.id, group.name)", library)
 
-    def test_library_renders_one_files_section_per_topic(self):
-        source = (ROOT / "components" / "react-library.js").read_text(encoding="utf-8")
-        self.assertIn("actions.showGroupFiles(topic)", source)
-        self.assertIn("docTopics.map", source)
-        self.assertIn("['documents','Documents']", source)
+    def test_reader_splits_bundle_files_from_collective_output(self):
+        source = (ROOT / "components" / "reader.js").read_text(encoding="utf-8")
+        self.assertIn("Input bundle", source)
+        self.assertIn("Collective output", source)
+        self.assertIn("inputFiles", source)
 
 
 class CustomTitleTests(unittest.TestCase):

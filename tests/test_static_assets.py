@@ -52,6 +52,17 @@ class StaticAssetTests(unittest.TestCase):
             self.assertIn("javascript", ctype)
             self.assertIn(marker, body)
 
+    def test_brand_assets_are_served(self):
+        for path, marker in (
+            ("/static/assets/md-it-logo.svg", b".md"),
+            ("/static/assets/md-it-favicon.svg", b".md"),
+        ):
+            status, ctype, body = self.get(path)
+            self.assertEqual(status, 200, path)
+            self.assertTrue(ctype and "svg" in ctype)
+            self.assertIn(marker, body)
+        self.assertEqual(self.get("/static/assets/../server.py")[0], 404)
+
     def test_existing_static_assets_still_served(self):
         for path in ("/static/app.js", "/static/style.css",
                      "/static/components/react-app.js", "/static/components/react-library.js",
@@ -73,6 +84,13 @@ class StaticAssetTests(unittest.TestCase):
         self.assertIn("/static/app.js", html)
         self.assertIn('<meta name="theme-color" content="#450920">', html)
         self.assertIn('<div id="app"></div>', html)
+        self.assertIn('/static/assets/md-it-favicon.svg', html)
+
+    def test_header_uses_supplied_logo(self):
+        source = (ROOT / "components" / "react-app.js").read_text(encoding="utf-8")
+        self.assertIn('/static/assets/md-it-logo.svg', source)
+        self.assertNotIn('<div className="brand">V2</div>', source)
+        self.assertIn('<h1 className="sr-only">video2solution</h1>', source)
 
     def test_entire_frontend_is_mounted_under_one_react_root(self):
         source = (ROOT / "components/react-app.js").read_text(encoding="utf-8")

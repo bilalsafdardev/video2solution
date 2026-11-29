@@ -114,7 +114,7 @@ export function ActionMenu({menu, actions}) {
                   visibility:position ? 'visible' : 'hidden'}}>
       ${entries.map((entry, index) => html`
         <button key=${index} type="button" role="menuitem"
-                style=${entry.danger ? {color:'var(--err)'} : {}}
+                className=${entry.danger ? 'danger' : ''}
                 onClick=${() => {
                   actions.closeMenu()
                   entry.action?.()

@@ -29,7 +29,12 @@ const cx = (...xs) => xs.filter(Boolean).join(' ')
 function extrasFor(i) {
   const out = []
   if (i.child_count) out.push(`${i.child_count} videos`)
-  if (i.workflow) out.push(`workflow ${i.workflow}`)
+  if (i.bundle === 'documents') {
+    out.push(`${i.input_files?.length || 0} inputs in 1 bundle`)
+    out.push('1 collective output')
+  } else if (i.workflow) {
+    out.push(i.workflow === 'B' ? 'Files only' : 'Video link')
+  }
   if (i.track) out.push(i.track)
   if (i.engine) out.push(i.engine)
   if (i.output_type) out.push(i.output_type)
@@ -127,9 +132,6 @@ function LibraryApp({ actions }) {
   const docs = S.docs.filter(d => !S.hiddenDocs.has(d.id))
   const docTypes = [...new Set(docs.map(d => d.type))]
   const docRows = docs.filter(d => S.filterType === 'all' || d.type === S.filterType)
-  const docTopics = [...new Set(docs.map(d => (d.topic || '').trim()).filter(Boolean))]
-  const docsIn = topic => docRows.filter(d => (d.topic || '') === topic)
-  const looseDocs = docRows.filter(d => !(d.topic || '').trim())
   const playlists = S.items.filter(i => i.is_playlist && !i.parent).map(i => i.slug)
   const extraStages = Object.keys(S.badges.stages || {})
     .filter(v => !ACTIVE_STAGES.includes(v) && !['ready','failed','cancelled'].includes(v))
@@ -249,6 +251,11 @@ function LibraryApp({ actions }) {
                   ? groups.documents.length + docRows.length
                   : groups[c[0]].length}</span>
             </button>
+            <button className="btn small section-add" type="button"
+                    aria-label=${`Add run to ${c[1]}`} title=${`Add a run to ${c[1]}`}
+                    onClick=${() => actions.openDrawer('intake', {
+                      workflow: c[0] === 'documents' ? 'B' : 'A'
+                    })}>Add run</button>
           </div>
           <div className=${cx('group-body', isCollapsed('cat:' + c[0]) && 'hidden')}>
             ${c[0] === 'playlists' && html`
@@ -276,8 +283,7 @@ function LibraryApp({ actions }) {
                   </div>`)}
                 ${loose.map(r => html`<${RowItem} key=${r.slug} item=${r} actions=${actions} />`)}
                 ${!groups.playlists.length && html`
-                  <div className="empty-hint">None yet. <button className="btn small empty-add" type="button"
-                    onClick=${() => actions.openDrawer('intake')}>Add a run</button></div>`}
+                  <div className="empty-hint">Nothing here yet.</div>`}
               <//>`}
             ${c[0] === 'courses' && html`
               <${Fragment}>
@@ -297,8 +303,7 @@ function LibraryApp({ actions }) {
                     </div>
                   </div>`)}
                 ${!groups.courses.length && html`
-                  <div className="empty-hint">None yet. <button className="btn small empty-add" type="button"
-                    onClick=${() => actions.openDrawer('intake')}>Add a run</button></div>`}
+                  <div className="empty-hint">Nothing here yet.</div>`}
               <//>`}
             ${c[0] !== 'playlists' && c[0] !== 'courses' && html`
               <${Fragment}>
@@ -313,39 +318,7 @@ function LibraryApp({ actions }) {
                               data-doctype="all" aria-pressed=${S.filterType === 'all'}
                               onClick=${() => setType('all')}>All types</button>
                     </div>
-                    ${docTopics.map(topic => html`
-                      <div key=${'doc:' + topic} className="subgroup">
-                        <div className="disclosure-row">
-                          <button className="disclosure" type="button" data-group=${'doc:' + topic}
-                                  aria-expanded=${!isCollapsed('doc:' + topic)}
-                                  onClick=${() => toggleGroup('doc:' + topic)}>
-                            <span className="chevron" aria-hidden="true">${isCollapsed('doc:' + topic) ? '▸' : '▾'}</span>
-                            <span className="disclosure-title" title=${topic}>${topic}</span>
-                            <span className="num">${docsIn(topic).length}</span>
-                          </button>
-                          <button className="btn small" type="button" aria-label=${'Files for ' + topic}
-                                  onClick=${() => actions.showGroupFiles(topic)}>Files</button>
-                          <button className="btn small menu-btn" type="button" aria-label="Group actions"
-                                  onClick=${e => actions.openMenu(e, {kind:'group',
-                                    group:(S.groups.find(g => g.name === topic) || {id:topic, name:topic})})}>
-                            <span aria-hidden="true">⋯</span>
-                          </button>
-                        </div>
-                        <div className=${cx('subgroup-body', isCollapsed('doc:' + topic) && 'hidden')}>
-                          ${docsIn(topic).map(d => html`
-                            <div key=${d.id} className="docline">
-                              <button type="button" className="docrow" data-doc=${d.id}
-                                      onClick=${() => actions.selectDoc(d.id)}>
-                                <span>${d.name}</span><span className="tag">${d.type}</span>
-                              </button>
-                              <button className="btn small menu-btn" type="button" aria-label="Document actions"
-                                      onClick=${e => actions.openMenu(e, {kind:'document', doc:d})}>
-                                <span aria-hidden="true">⋯</span>
-                              </button>
-                            </div>`)}
-                        </div>
-                      </div>`)}
-                    ${looseDocs.map(d => html`
+                    ${docRows.map(d => html`
                       <div key=${d.id} className="docline">
                         <button type="button" className="docrow" data-doc=${d.id}
                                 onClick=${() => actions.selectDoc(d.id)}>
@@ -359,8 +332,7 @@ function LibraryApp({ actions }) {
                   <//>`}
                 ${groups[c[0]].map(r => html`<${RowItem} key=${r.slug} item=${r} actions=${actions} />`)}
                 ${!groups[c[0]].length && !(c[0] === 'documents' && docRows.length) && html`
-                  <div className="empty-hint">None yet. <button className="btn small empty-add" type="button"
-                    onClick=${() => actions.openDrawer('intake')}>Add a run</button></div>`}
+                  <div className="empty-hint">Nothing here yet.</div>`}
               <//>`}
           </div>
         </div>`)}

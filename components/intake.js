@@ -7,15 +7,13 @@ const MAX_FILES = 20
 const MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 
 export function Intake({actions}) {
-  const [workflow, setWorkflow] = useState('A')
+  const [workflow, setWorkflow] = useState(S.intakeWorkflow || 'A')
   const [url, setUrl] = useState('')
   const [instruction, setInstruction] = useState('')
   const [engine, setEngine] = useState('auto')
   const [outputType, setOutputType] = useState('prompt')
   const [isPlaylist, setIsPlaylist] = useState(false)
   const [playlistMode, setPlaylistMode] = useState('parallel')
-  const [hermes, setHermes] = useState(false)
-  const [deep, setDeep] = useState(false)
   const [busy, setBusy] = useState(false)
   const [duplicate, setDuplicate] = useState(false)
   const [urlError, setUrlError] = useState(false)
@@ -57,16 +55,16 @@ export function Intake({actions}) {
     }
     const data = {
       workflow, url: cleanUrl, instructions: cleanInstruction, engine,
-      output_type: outputType, is_playlist: isPlaylist,
-      playlist_mode: playlistMode,      target: hermes ? 'Hermes' : 'AI agent', deep,
+      output_type: outputType, is_playlist: isPlaylist, playlist_mode: playlistMode,
     }
     setBusy(true)
     try {
       const hashes = await Promise.all(S.selectedFiles.map(hashFile))
       const result = await post('/api/duplicate', {url: data.url, hashes})
-      if (!force && (result.duplicate_url || result.documents?.length)) {
+      if (!force && (result.duplicate_url || result.documents?.length || result.bundle)) {
         setDuplicate(true)
-        say(`Possible duplicate: ${result.documents?.length || 0} document(s), URL ${result.duplicate_url ? 'seen' : 'new'}.`, 'err')
+        const count = (result.documents?.length || 0) + (result.bundle ? (result.bundle.files?.length || 1) : 0)
+        say(`Possible duplicate: ${count} file(s) already in a run.`, 'err')
         return
       }
       await actions.run({...data, force}, [...S.selectedFiles])
@@ -78,66 +76,67 @@ export function Intake({actions}) {
   }
 
   return html`
-    <div className="panel-head"><h2>New run</h2><span className="eyebrow">A / B</span></div>
+    <div className="panel-head"><h2>New run</h2></div>
     <div className="form-scroll">
       <fieldset className="form-group">
-        <legend>Workflow</legend>
+        <legend>Start here</legend>
         <div className="field">
-          <label htmlFor="workflow">Choose a path</label>
+          <label htmlFor="workflow">Source</label>
           <select id="workflow" value=${workflow} onChange=${e => setWorkflow(e.target.value)}>
-            <option value="A">A — video URL → transcript → deliverable</option>
-            <option value="B">B — instruction + documents only</option>
+            <option value="A">Video link — we read the video first</option>
+            <option value="B">Files only — no video, just your files</option>
           </select>
-          <span className="helper">A transcribes first. B skips video entirely.</span>
+          <span className="helper">Pick Video link for YouTube. Pick Files only for uploaded documents.</span>
         </div>
       </fieldset>
 
       <fieldset className="form-group">
-        <legend>Source</legend>
+        <legend>Your material</legend>
         ${workflow === 'A' && html`
           <div className="field">
-            <label htmlFor="url">YouTube URL</label>
+            <label htmlFor="url">YouTube link</label>
             <input id="url" type="url" inputMode="url" autoComplete="url"
                    placeholder="https://www.youtube.com/watch?v=…"
                    aria-invalid=${urlError} value=${url}
                    onChange=${e => { setUrl(e.target.value); setUrlError(false) }} />
-            <span className="helper">Video or playlist link. Required for Workflow A.</span>
-            ${urlError && html`<span className="helper field-error">Paste a URL for Workflow A.</span>`}
+            <span className="helper">Paste one video link or a playlist link.</span>
+            ${urlError && html`<span className="helper field-error">Paste a YouTube link to continue.</span>`}
           </div>`}
         <div className="field">
-          <label htmlFor="instr">Instruction <span className="eyebrow">required</span></label>
+          <label htmlFor="instr">What should we make?</label>
           <textarea id="instr" autoComplete="off"
                     placeholder="e.g. turn this into a 5-step build plan…"
                     aria-invalid=${instructionError} value=${instruction}
                     onChange=${e => { setInstruction(e.target.value); setInstructionError(false) }} />
-          <span className="helper">Tell the agent what to do with the transcript and files.</span>
-          ${instructionError && html`<span className="helper field-error">Write an instruction first.</span>`}
+          <span className="helper">Write the result you want, in your own words.</span>
+          ${instructionError && html`<span className="helper field-error">Write what you want first.</span>`}
         </div>
         ${workflow === 'A' && html`
           <div className="field">
-            <label htmlFor="engine">Transcript engine</label>
+            <label htmlFor="engine">How to read the video</label>
             <select id="engine" value=${engine} onChange=${e => setEngine(e.target.value)}>
-              <option value="auto">auto — captions → Groq → offline</option>
-              <option value="captions">captions only (free)</option>
+              <option value="auto">Auto — captions, then Groq, then offline</option>
+              <option value="captions">Captions only — free</option>
               <option value="groq">Groq</option>
-              <option value="groq-translate">Groq → English</option>
-              <option value="local">offline</option>
+              <option value="groq-translate">Groq — translate to English</option>
+              <option value="local">Offline</option>
             </select>
-            <span className="helper">Used only in Workflow A.</span>
+            <span className="helper">Auto is fine for most runs. Captions are free.</span>
           </div>`}
         <div className="field">
-          <label htmlFor="outputType">Deliverable</label>
+          <label htmlFor="outputType">Result format</label>
           <select id="outputType" value=${outputType} onChange=${e => setOutputType(e.target.value)}>
-            <option value="guide">Guide — numbered steps, prerequisites, verification</option>
-            <option value="directive">Directive — operational policy with MUST / SHOULD</option>
-            <option value="note">Note — source-referenced summary and takeaways</option>
-            <option value="prompt">Prompt — downstream System / User pair</option>
+            <option value="guide">Guide — steps, prerequisites, and checks</option>
+            <option value="directive">Directive — MUST / SHOULD rules</option>
+            <option value="note">Note — short summary with source lines</option>
+            <option value="prompt">Prompt — System and User pair</option>
           </select>
+          <span className="helper">Prompt is the default.</span>
         </div>
       </fieldset>
 
       <fieldset className="form-group">
-        <legend>Additional files</legend>
+        <legend>More files</legend>
         <div className="field">
           <div className="drop" role="button" tabIndex="0" aria-label="Choose or drop files"
                onClick=${() => fileInput.current?.click()}
@@ -145,7 +144,7 @@ export function Intake({actions}) {
                onDragOver=${e => { e.preventDefault(); e.currentTarget.classList.add('hot') }}
                onDragLeave=${e => e.currentTarget.classList.remove('hot')}
                onDrop=${e => { e.preventDefault(); e.currentTarget.classList.remove('hot'); addFiles([...e.dataTransfer.files]) }}>
-            <strong>Drop files here</strong> or click to browse · max 20 files / 50 MB total
+            <strong>Drop files here</strong> or click to browse
           </div>
           <input ref=${fileInput} type="file" multiple hidden
                  onChange=${e => { addFiles([...e.target.files]); e.target.value = '' }} />
@@ -157,42 +156,29 @@ export function Intake({actions}) {
                         onClick=${() => { S.selectedFiles = S.selectedFiles.filter((_, i) => i !== index); notify() }}>×</button>
               </div>`)}
           </div>
-          <span className="helper">PDFs, Word, Excel, slides, images, notes.</span>
+          <span className="helper">PDF, Word, Excel, slides, images, and notes. Up to 20 files, 50 MB total.</span>
         </div>
       </fieldset>
 
-      <fieldset className="form-group">
-        <legend>Options</legend>
-        <div className="checks">
-          ${workflow === 'A' && html`
-            <div className="check-row">
-              <input type="checkbox" id="isPlaylist" checked=${isPlaylist}
-                     onChange=${e => setIsPlaylist(e.target.checked)} />
-              <label htmlFor="isPlaylist">Input is a playlist</label>
-            </div>`}
-          ${workflow === 'A' && isPlaylist && html`
+      ${workflow === 'A' && html`
+        <fieldset className="form-group">
+          <legend>Playlist</legend>
+          <div className="check-row">
+            <input type="checkbox" id="isPlaylist" checked=${isPlaylist}
+                   onChange=${e => setIsPlaylist(e.target.checked)} />
+            <label htmlFor="isPlaylist">This link is a playlist</label>
+          </div>
+          <span className="helper">Turn this on for a playlist link. We will process each video.</span>
+          ${isPlaylist && html`
             <div className="check-sub">
-              <label htmlFor="playlistMode">Playlist mode</label>
+              <label htmlFor="playlistMode">Order</label>
               <select id="playlistMode" value=${playlistMode}
                       onChange=${e => setPlaylistMode(e.target.value)}>
-                <option value="parallel">parallel — up to 3 at once</option>
-                <option value="sequential">1-by-1 — in order</option>
+                <option value="parallel">All at once — up to 3 videos</option>
+                <option value="sequential">One by one — in order</option>
               </select>
             </div>`}
-          <div className="check-row">
-            <input type="checkbox" id="hermesFlavor" checked=${hermes}
-                   onChange=${e => setHermes(e.target.checked)} />
-            <label htmlFor="hermesFlavor">Hermes-ready output <span className="eyebrow">opt-in</span></label>
-          </div>
-          <span className="helper">Adds the Hermes vault / wiki setup contract when your instruction asks for one.</span>
-          ${workflow === 'A' && html`
-            <div className="check-row">
-              <input type="checkbox" id="deep" checked=${deep}
-                     onChange=${e => setDeep(e.target.checked)} />
-              <label htmlFor="deep">Deep extraction (chunked) <span className="eyebrow">long videos</span></label>
-            </div>`}
-        </div>
-      </fieldset>
+        </fieldset>`}
     </div>
     <div className="action-bar">
       <button className="primary" type="button" disabled=${busy}

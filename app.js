@@ -17,7 +17,8 @@ function requestDialog(dialog) {
 }
 
 const actions = {
-  openDrawer(name) {
+  openDrawer(name, options = {}) {
+    if (options.workflow) S.intakeWorkflow = options.workflow
     S.drawerTrigger = document.activeElement
     S.drawer = name
     notify()

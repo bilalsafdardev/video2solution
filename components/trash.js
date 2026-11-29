@@ -138,7 +138,7 @@ export function Trash({open, actions}) {
 
   return html`
     <div className="panel-head">
-      <h2>Trash</h2><span className="eyebrow">recoverable · 24 h purge</span>
+      <h2>Trash</h2>
     </div>
     <div className="trash-scroll">
       ${error && html`<div className="empty-state" role="alert">${error}</div>`}

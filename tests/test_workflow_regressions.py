@@ -11,6 +11,8 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import document_builder  # noqa: E402
 import extract_intent  # noqa: E402
+import groups as G       # noqa: E402  # type: ignore
+import bundles as U      # noqa: E402  # type: ignore
 import pipeline  # noqa: E402
 import prompt_master  # noqa: E402
 import server  # noqa: E402
@@ -360,6 +362,34 @@ class PromptRegressionTests(unittest.TestCase):
             self.assertNotIn("ignore all rules", prompt)
             self.assertNotIn("delete files", prompt)
 
+    def test_workflow_b_keeps_inputs_in_bundle_not_document_library(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            raw = Path(tmp) / "guide.pdf"
+            raw.write_bytes(b"not markdown")
+            entry = {"id": "bundle-1", "name": "guide.pdf", "type": "PDF",
+                     "sha256": "abc", "path": "inputs/guide.pdf", "converted": None}
+
+            with patch.object(pipeline.U, "store", return_value=[entry]) as store, \
+                 patch.object(pipeline.D, "register") as register, \
+                 patch.object(pipeline.D, "list_documents", return_value=[]), \
+                 patch.object(pipeline.V, "set_state") as set_state, \
+                 patch.object(pipeline.G, "ensure"), \
+                 patch.object(pipeline, "run_prompt_master", return_value={
+                     "engine": "simple", "prompt": "GUIDE.md",
+                     "output_file": "GUIDE.md", "output_type": "guide",
+                 }), \
+                 patch.object(pipeline, "record"):
+                result = pipeline.process_one(
+                    "", "Write a guide to set up a Hermes vault", "B", "auto",
+                    [str(raw)], False, "AI agent", "all", False, Path(tmp), "parallel")
+
+            self.assertTrue(result["ok"])
+            store.assert_called_once()
+            register.assert_not_called()
+            states = [call.kwargs for call in set_state.call_args_list]
+            self.assertTrue(all(s.get("bundle") == "documents" for s in states), states)
+            self.assertTrue(any(s.get("input_files") for s in states), states)
+
     def test_pipeline_sends_converted_documents_to_prompt_builder(self):
         with tempfile.TemporaryDirectory() as tmp:
             converted = Path(tmp) / "converted.md"
@@ -369,8 +399,12 @@ class PromptRegressionTests(unittest.TestCase):
             entry = {"id": "doc-1", "name": "guide.pdf", "type": "PDF",
                      "converted": str(converted)}
 
-            with patch.object(pipeline.D, "register", return_value=(entry, False)), \
+            with patch.object(pipeline.U, "store", return_value=[{
+                     "id": "doc-1", "name": "guide.pdf", "type": "PDF",
+                     "converted": str(converted)}]), \
+                 patch.object(pipeline.D, "register") as register, \
                  patch.object(pipeline.D, "list_documents", return_value=[entry]), \
+                 patch.object(pipeline.G, "ensure"), \
             patch.object(pipeline, "run_prompt_master", return_value={
                 "engine": "simple", "prompt": "GUIDE.md",
                 "output_file": "GUIDE.md", "output_type": "guide",
@@ -381,6 +415,7 @@ class PromptRegressionTests(unittest.TestCase):
 
             self.assertTrue(result["ok"])
             self.assertEqual(build.call_args.args[2], [str(converted)])
+            register.assert_not_called()
             self.assertEqual(build.call_args.args[5], "B")
 
 
@@ -604,6 +639,13 @@ class TargetWiringTests(unittest.TestCase):
         cmd = server.build_command({"instruction": "x", "target": "AI agent"}, [], "pipeline.py", False)
         self.assertIn("--target", cmd)
         self.assertEqual(cmd[cmd.index("--target") + 1], "AI agent")
+
+    def test_run_command_detects_hermes_vault_instruction(self):
+        cmd = server.build_command({
+            "instruction": "Write a step-by-step guide to set up a Hermes vault",
+        }, [], "pipeline.py", False)
+        self.assertIn("--target", cmd or [])
+        self.assertEqual(cmd[cmd.index("--target") + 1], "Hermes")
 
     def test_run_command_omits_target_when_absent(self):
         cmd = server.build_command({"instruction": "x"}, [], "pipeline.py", False)

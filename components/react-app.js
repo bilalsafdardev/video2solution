@@ -78,8 +78,8 @@ export function ReactApp({actions}) {
   return html`
     <a className="skip-link" href="#main">Skip to content</a>
     <header>
-      <div className="brand">V2</div>
-      <h1>video2solution</h1>
+      <img className="brand-logo" src="/static/assets/md-it-logo.svg" alt=".md IT" width="128" height="32" />
+      <h1 className="sr-only">video2solution</h1>
       <div className="spacer"></div>
       <span className="pill counts" role="status" aria-live="polite">
         ${visibleVideos} videos · ${S.docs.length} docs
@@ -98,7 +98,7 @@ export function ReactApp({actions}) {
       </nav>
       <button className="btn mobile-menu-btn" type="button" aria-label="More actions"
               onClick=${e => actions.openMenu(e, {kind:'mobile'})}><span aria-hidden="true">⋯</span></button>
-      <button className="btn primary" type="button" onClick=${() => actions.openDrawer('intake')}>＋ New run</button>
+      <button className="btn primary" type="button" onClick=${() => actions.openDrawer('intake', {workflow:'A'})}>＋ New run</button>
       ${stopVisible && html`
         <button className="btn danger" type="button" aria-label="Stop active run"
                 onClick=${() => actions.stopRun()}>■ Stop ${stopCount}</button>`}
@@ -112,7 +112,7 @@ export function ReactApp({actions}) {
 
     <${Drawer} name="intake" label="New run" open=${S.drawer === 'intake'}
                onClose=${actions.closeDrawer}>
-      <section className="panel intake"><${Intake} actions=${actions} /></section>
+      <section className="panel intake"><${Intake} key=${S.intakeWorkflow} actions=${actions} /></section>
     <//>
     <${Drawer} name="reader" label="Reader" open=${S.drawer === 'reader'}
                onClose=${actions.closeReader} className="reader-drawer">

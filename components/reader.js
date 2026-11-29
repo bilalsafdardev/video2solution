@@ -38,6 +38,24 @@ export function Reader({actions}) {
     ? [['output', 'Document']]
     : [['output', data.outputType ? data.outputType[0].toUpperCase() + data.outputType.slice(1) : 'Deliverable'],
        ['transcript', 'Transcript'], ['files', 'Files']]
+  const fileRow = file => html`
+    <div key=${file.docId || file.path} className="frow">
+      <a href=${file.docId
+        ? '/api/document-file?id=' + encodeURIComponent(file.docId)
+        : '/api/file?slug=' + encodeURIComponent(S.current) +
+          '&path=' + encodeURIComponent(file.path) + '&download=1'}
+         download=${file.name}>${file.name}</a>
+      <span className="frow-actions">
+        <span className="tag">${(file.bytes / 1024).toFixed(0)} KB</span>
+        <a className="btn small" href=${file.docId
+          ? '/api/document-file?id=' + encodeURIComponent(file.docId)
+          : '/api/file?slug=' + encodeURIComponent(S.current) +
+            '&path=' + encodeURIComponent(file.path) + '&download=1'}
+           download=${file.name}>Download</a>
+      </span>
+    </div>`
+  const inputFiles = (data.files || []).filter(f => String(f.path || '').startsWith('inputs/'))
+  const outputFiles = (data.files || []).filter(f => !String(f.path || '').startsWith('inputs/'))
   return html`
     <div className="panel-head reader-head">
       <h2 title=${data.title || 'Reader'}>${data.title || 'Reader'}</h2>
@@ -47,7 +65,7 @@ export function Reader({actions}) {
                   onClick=${() => actions.toggleLeaf()}>
             ${S.leafOpen ? 'Hide source leaf' : 'Source leaf'}
           </button>`}
-        <span className="eyebrow">${data.kind || 'Select an item'}</span>
+        <span className="count-pill">${data.kind || 'Select an item'}</span>
       </span>
     </div>
     <div className="tabs" role="tablist" aria-label="Reader views">
@@ -62,23 +80,18 @@ export function Reader({actions}) {
         ${data.zip && html`
           <a className="btn small dl-all" href=${data.zip}
              download=${(data.title || 'files') + '.zip'}>Download all (.zip)</a>`}
-        ${data.files?.length ? data.files.map(file => html`
-          <div key=${file.docId || file.path} className="frow">
-            <a href=${file.docId
-              ? '/api/document-file?id=' + encodeURIComponent(file.docId)
-              : '/api/file?slug=' + encodeURIComponent(S.current) +
-                '&path=' + encodeURIComponent(file.path) + '&download=1'}
-               download=${file.name}>${file.name}</a>
-            <span className="frow-actions">
-              <span className="tag">${(file.bytes / 1024).toFixed(0)} KB</span>
-              <a className="btn small" href=${file.docId
-                ? '/api/document-file?id=' + encodeURIComponent(file.docId)
-                : '/api/file?slug=' + encodeURIComponent(S.current) +
-                  '&path=' + encodeURIComponent(file.path) + '&download=1'}
-                 download=${file.name}>Download</a>
-            </span>
-          </div>`)
-          : html`<div className="empty-state">No files attached for this item.</div>`}
+        ${data.files?.length ? html`
+          ${inputFiles.length && html`
+            <section className="file-section" aria-label="Input bundle">
+              <div className="file-section-head">Input bundle <span className="count-pill">${inputFiles.length} ${inputFiles.length === 1 ? 'file' : 'files'}</span></div>
+              ${inputFiles.map(fileRow)}
+            </section>`}
+          ${outputFiles.length && html`
+            <section className="file-section" aria-label="Collective output">
+              <div className="file-section-head">Collective output <span className="count-pill">${outputFiles.length} ${outputFiles.length === 1 ? 'file' : 'files'}</span></div>
+              ${outputFiles.map(fileRow)}
+            </section>`}
+        ` : html`<div className="empty-state">No files attached for this item.</div>`}
       </div>` : html`
       ${S.leafOpen && data.outputType !== 'Document' && html`
         <div className="leaf" role="region" aria-label="Source leaf">

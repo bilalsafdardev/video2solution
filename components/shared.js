@@ -2,7 +2,7 @@
 const baseState = {
   items: [], docs: [], groups: [], badges: { stages: {}, states: {} },
   current: null, currentDoc: null, leafOpen: false, leafText: '',
-  activeTab: 'output', selectedFiles: [],
+  activeTab: 'output', selectedFiles: [], intakeWorkflow: 'A',
   hiddenVideos: new Set(), hiddenDocs: new Set(), hiddenPlaylists: new Set(),
   filterStage: 'all', filterType: 'all', category: 'all', playlist: 'all', moreOpen: false, groupsOpen: false, newGroupKind: 'documents',
   collapsed: new Set(), expanded: new Set(),

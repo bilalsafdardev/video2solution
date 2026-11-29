@@ -31,7 +31,9 @@ sys.path.insert(0, str(SCRIPTS))
 import vslib as V  # noqa: E402
 import documents as D  # noqa: E402
 import groups as G     # noqa: E402
-import trash as T      # noqa: E402
+import trash as T      # noqa: E402  # type: ignore
+import extract_intent as X  # noqa: E402  # type: ignore
+import bundles as U    # noqa: E402  # type: ignore
 
 LIB = V.DEFAULT_LIBRARY
 PORT = int(os.environ.get("V2S_PORT", "8765"))
@@ -62,10 +64,12 @@ def static_asset_path(rel):
     if ".." in parts or Path(rel).is_absolute():
         return None
     js = Path(rel).suffix.lower() == ".js"
+    svg = Path(rel).suffix.lower() == ".svg"
     allowed = rel in {"app.js", "style.css"} or (
         len(parts) == 2 and parts[0] == "components" and js) or (
         # Vendored third-party builds (pinned, committed, no build step).
-        len(parts) == 3 and parts[0] == "vendor" and parts[1] in {"vue", "react"} and js)
+        len(parts) == 3 and parts[0] == "vendor" and parts[1] in {"vue", "react"} and js) or (
+        len(parts) == 2 and parts[0] == "assets" and svg)
     if not allowed:
         return None
     path = (APP / rel).resolve()
@@ -76,6 +80,11 @@ def static_asset_path(rel):
     if rel.startswith("components/"):
         try:
             path.relative_to((APP / "components").resolve())
+        except ValueError:
+            return None
+    if rel.startswith("assets/"):
+        try:
+            path.relative_to((APP / "assets").resolve())
         except ValueError:
             return None
     return path if path.is_file() else None
@@ -144,6 +153,16 @@ def find_item_by_url(url):
     return None
 
 
+def legacy_bundle_files(item):
+    """Old Workflow B runs kept inputs in documents.json; show them as one bundle."""
+    state = V.load_status(item)
+    if state.get("workflow") != "B" or state.get("input_files"):
+        return []
+    return [{"name": d.get("name"), "bytes": int(d.get("bytes") or 0),
+             "path": "inputs/" + str(d.get("name")), "docId": d.get("id")}
+            for d in D.list_documents() if d.get("owner") == item.name]
+
+
 def item_files(item):
     out = []
     for folder in ("inputs", "attachments"):
@@ -155,6 +174,7 @@ def item_files(item):
         p = item / name
         if p.is_file():
             out.append({"name": name, "bytes": p.stat().st_size, "path": name})
+    out += legacy_bundle_files(item)
     return out
 
 
@@ -245,7 +265,10 @@ def watch_job(jid):
 def build_command(fields, attachments, script, force):
     cmd = [sys.executable, str(SCRIPTS / script)]
     if script == "pipeline.py":
-        cmd += ["--instruction", str(fields.get("instruction") or fields.get("instructions") or "")]
+        instruction = str(fields.get("instruction") or fields.get("instructions") or "")
+        cmd += ["--instruction", instruction]
+        if not fields.get("target") and X._hermes_vault_setup(instruction):
+            cmd += ["--target", "Hermes"]
         for key, flag in (("url", "--url"), ("workflow", "--workflow"), ("engine", "--engine"),
                           ("target", "--target"), ("step", "--step"),
                           ("output_type", "--output-type"),
@@ -485,9 +508,21 @@ class Handler(BaseHTTPRequestHandler):
             return
         if u.path == "/api/library":
             rows = V.list_items(LIB)
+            legacy = D.list_documents()
+            for row in rows:
+                if row.get("workflow") != "B" or row.get("input_files"):
+                    continue
+                files = [{"name": d.get("name"), "sha256": d.get("sha256")}
+                         for d in legacy if d.get("owner") == row.get("slug")]
+                if files:
+                    row["bundle"] = "documents"
+                    row["input_files"] = files
             return self.send_json(200, {"ok": True, "items": rows, "count": len(rows)})
         if u.path == "/api/documents":
-            return self.send_json(200, {"ok": True, "documents": D.list_documents()})
+            owners = {str(r.get("slug") or "") for r in V.list_items(LIB)}
+            docs = [d for d in D.list_documents()
+                    if not d.get("owner") or d.get("owner") not in owners]
+            return self.send_json(200, {"ok": True, "documents": docs})
         if u.path == "/api/groups":
             return self.send_json(200, {"ok": True, "groups": G.list_groups()})
         if u.path == "/api/files.zip":
@@ -745,7 +780,9 @@ class Handler(BaseHTTPRequestHandler):
             hashes = [str(h) for h in body.get("hashes", [])]
             hit_url = bool(url and find_item_by_url(url))
             docs = [d for h in hashes for d in D.list_documents() if d.get("sha256") == h]
-            return self.send_json(200, {"ok": True, "duplicate_url": hit_url, "documents": docs})
+            bundle = U.find_duplicate(LIB, hashes)
+            return self.send_json(200, {"ok": True, "duplicate_url": hit_url,
+                                        "documents": docs, "bundle": bundle})
         if u.path == "/api/trash/purge":
             body = self.body_json()
             dry = bool(body.get("dry_run"))

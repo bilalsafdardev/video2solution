@@ -54,14 +54,14 @@ Start it with `./start.sh` or `python3 server.py`, then open
 
 ## 3. Quick start
 
-1. Click **＋ New run**.
-2. Choose a **Workflow** (A or B — see §4).
-3. Paste a **YouTube URL** (Workflow A only).
-4. Write an **Instruction** — what you want done with the material.
-5. Choose a **Deliverable** type: Guide, Directive, Note, or Prompt.
-6. Pick a **Transcript engine** (Workflow A only).
+1. Click **New run**.
+2. Choose **Video link** or **Files only** (see §4).
+3. Paste a **YouTube link** (Video link only).
+4. Write **What should we make?** — the result you want.
+5. Choose a **Result format**: Guide, Directive, Note, or Prompt.
+6. Pick **How to read the video** (Video link only).
 7. Optionally drop **files** (PDF, Word, Excel, slides, images, notes).
-8. Optionally set the **Options** (§5).
+8. Optionally tick **This link is a playlist** (§5).
 9. Click **Run workflow**.
 
 A duplicate check runs first; if it finds a possible duplicate you can **Redo
@@ -73,13 +73,16 @@ Use **■ Stop** in the header to cancel at any stage.
 
 ## 4. Workflows
 
-| | Workflow A | Workflow B |
+| | Video link | Files only |
 |---|---|---|
-| Input | YouTube URL (+ optional files) | Instruction + files only |
-| Steps | transcribe → documents → prompt | documents → prompt |
-| Use when | you have a video/playlist | you already have documents |
+| Input | YouTube link (+ optional files) | Instruction + files only |
+| Steps | read video → documents → result | documents → result |
+| Use when | you have a video or playlist | you already have documents |
 
-Workflow B skips video entirely, so no URL is required.
+Files only skips the video entirely, so no URL is required. All uploaded files
+for one run are one input bundle. The generated result is one collective output.
+Both stay under a single run row in the Documents section; the input files are
+not listed as separate documents in the library.
 
 ---
 
@@ -93,21 +96,21 @@ Workflow B skips video entirely, so no URL is required.
 | **Transcript engine** | `auto` (captions → Groq → offline), `captions only (free)`, `Groq`, `Groq → English`, `offline` |
 | **Deliverable** | Guide (numbered steps, prerequisites and verification), Directive (MUST/SHOULD policy), Note (source-referenced takeaways), or Prompt (System/User pair). Prompt is the default |
 | **Files** | Up to **20 files / 50 MB total** — PDF, Word, Excel, slides, images, notes |
-| **Input is a playlist** | Reveals playlist mode |
-| **Playlist mode** | `parallel` (up to 3 at once) or `sequential` (1-by-1) |
-| **Hermes-ready output** | Opt-in; sets the deliverable's target to Hermes (see §5.1) |
-| **Deep extraction (chunked)** | Long videos: per-chunk `.md` evidence, then compile (auto-on above 20,000 chars) |
+| **This link is a playlist** | Video links only. Reveals playlist order. Use for a playlist URL. |
+| **Playlist order** | All at once (up to 3 videos) or one by one, in order |
+| **Hermes vault setup** | No toggle needed. When your instruction asks to set up a Hermes vault, wiki or knowledge base, the vault contract is added automatically (see §5.1) |
+| **Deep extraction (chunked)** | No toggle needed. Runs automatically for transcripts over 20,000 characters |
 
 ### 5.1 Prompt flavors and what triggers them
 
 There are two flavors, and they are **not** two different prompt generators.
-Both go through the same local builder (`scripts/document_builder.py`); the
-choice only sets the deliverable's **target** and, in one case, adds a contract.
+Both go through the same local builder (`scripts/document_builder.py`). There
+is no checkbox: the app reads your instruction and picks the target for you.
 
 | Flavor | Trigger | What changes |
 |---|---|---|
-| **Agent-agnostic** (default) | nothing ticked | `target: "AI agent"` in the front matter. The document carries no Hermes-specific vocabulary |
-| **Hermes-ready output** | the checkbox is ticked | `target: "Hermes"` in the front matter. **Additionally**, only when the instruction asks to *set up / install / configure* a Hermes **vault, wiki or knowledge base**, a `## Required Result` section is appended with the four vault contract requirements |
+| **Agent-agnostic** (default) | your instruction does not ask for a Hermes vault setup | `target: "AI agent"` in the front matter. The document carries no Hermes-specific vocabulary |
+| **Hermes-ready output** | your instruction asks to *set up / install / configure* a Hermes **vault, wiki or knowledge base** with steps or a guide | `target: "Hermes"` in the front matter, and a `## Required Result` section with the four vault contract requirements |
 
 The `## Required Result` section is the only part that changes the document body,
 and its trigger is deliberately narrow: it needs setup wording **and** the word

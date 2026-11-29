@@ -233,6 +233,10 @@ def _row(item: Path, st: dict, parent) -> dict:
         "workflow": st.get("workflow", "A"),
         "track": st.get("track"),
         "group": st.get("group") or None,
+        "bundle": st.get("bundle") or None,
+        "input_files": [{"name": f.get("name"), "sha256": f.get("sha256")}
+                         for f in (st.get("input_files") or [])],
+        "outputs": [str(name) for name in (st.get("outputs") or [])],
         "engine": st.get("engine"),
         "output_type": st.get("output_type"),
         "output_file": st.get("output_file"),

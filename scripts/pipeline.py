@@ -26,6 +26,7 @@ import documents as D      # noqa: E402
 import groups as G         # noqa: E402
 import extract_intent as X # noqa: E402
 import document_builder as DB # noqa: E402
+import bundles as U        # noqa: E402
 
 APP_ROOT = V.APP_ROOT
 RECORDS = APP_ROOT / "data" / "records.json"
@@ -145,8 +146,12 @@ def process_one(url, instruction, workflow, engine, docs, use_pm, target,
     library = Path(library)
     output_type = DB.resolve_output_type(output_type, instruction)
     group = str(group or "").strip()[:120] or None
-    if group:
-        G.ensure(group, group_kind or ("documents" if workflow == "B" else "videos"))
+    bundle_title = None
+    if workflow == "B":
+        group = None
+        bundle_title = U.title_for(instruction)
+    elif group:
+        G.ensure(group, group_kind or "videos")
     duplicate = False
     if workflow == "A" and url:
         progress("Reading video details")
@@ -199,9 +204,10 @@ def process_one(url, instruction, workflow, engine, docs, use_pm, target,
         duplicate = (item / "instruction.txt").is_file() and not force
         V.set_state(item, "queued", stage="documents", workflow="B",
                     url=None, instructions=instruction, removed=False,
-                    title=instruction.strip()[:80] or slug,
+                    title=bundle_title or (instruction.strip()[:80] or slug),
                     output_type=output_type,
-                    group=group,
+                    bundle='documents' if workflow == "B" else None,
+                    input_files=[], outputs=[], group=group,
                     **({"playlist_parent": playlist_parent} if playlist_parent else {}))
         result = {"ok": True, "slug": item.name, "duplicate": duplicate,
                   "reason": "same instruction already exists — redo with force" if duplicate else None}
@@ -215,12 +221,17 @@ def process_one(url, instruction, workflow, engine, docs, use_pm, target,
     if step in ("all", "documents"):
         progress("Extracting supporting documents")
         entries, dup_docs, registered = [], [], []
-        for doc in docs:
-            entry, dup = D.register(doc, owner=item.name, force=force, topic=group)
-            registered.append(entry)
-            entries.append({"id": entry["id"], "name": entry["name"], "type": entry["type"]})
-            if dup:
-                dup_docs.append(entry["id"])
+        if workflow == "B":
+            registered = U.store(item, docs)
+            entries = [{"id": e["id"], "name": e["name"], "type": e["type"]}
+                       for e in registered]
+        else:
+            for doc in docs:
+                entry, dup = D.register(doc, owner=item.name, force=force, topic=group)
+                registered.append(entry)
+                entries.append({"id": entry["id"], "name": entry["name"], "type": entry["type"]})
+                if dup:
+                    dup_docs.append(entry["id"])
         converted = []
         for entry in registered:
             converted_path = entry.get("converted")
@@ -233,6 +244,8 @@ def process_one(url, instruction, workflow, engine, docs, use_pm, target,
         V.set_state(item, "understanding", stage="documents", workflow=workflow,
                     documents=entries, duplicate_docs=dup_docs,
                     duplicate=duplicate or bool(dup_docs), error=None,
+                    input_files=registered if workflow == "B" else [],
+                    bundle='documents' if workflow == "B" else None,
                     group=group,
                     output_type=output_type,
                     **({"playlist_parent": playlist_parent} if playlist_parent else {}))
@@ -245,15 +258,22 @@ def process_one(url, instruction, workflow, engine, docs, use_pm, target,
         progress("Building Markdown deliverable")
         if step == "prompt":
             converted = []
-            saved_ids = {entry.get("id") for entry in V.load_status(item).get("documents", [])}
-            for entry in D.list_documents():
-                converted_path = entry.get("converted")
-                if entry.get("id") in saved_ids and converted_path:
-                    path = Path(converted_path)
-                    if not path.is_absolute():
-                        path = APP_ROOT / path
+            saved = V.load_status(item)
+            if workflow == "B":
+                for entry in saved.get("input_files") or []:
+                    path = Path(entry.get("converted") or "")
                     if path.is_file():
                         converted.append(str(path))
+            else:
+                saved_ids = {entry.get("id") for entry in saved.get("documents", [])}
+                for entry in D.list_documents():
+                    converted_path = entry.get("converted")
+                    if entry.get("id") in saved_ids and converted_path:
+                        path = Path(converted_path)
+                        if not path.is_absolute():
+                            path = APP_ROOT / path
+                        if path.is_file():
+                            converted.append(str(path))
         pm = run_prompt_master(item, instruction, converted, target, use_pm, workflow, deep,
                                output_type)
         state_fields = {"prompt": pm["prompt"], "output_file": pm["output_file"],
@@ -262,7 +282,15 @@ def process_one(url, instruction, workflow, engine, docs, use_pm, target,
             state_fields["chunks_done"] = pm["chunks"].get("chunks_done")
             state_fields["chunks_total"] = pm["chunks"].get("chunks_total")
             state_fields["extraction_engine"] = pm.get("extraction_engine")
-        V.set_state(item, "blueprint-ready", stage="ready", workflow=workflow, **state_fields)
+        bundle_fields = {}
+        if workflow == "B":
+            bundle_fields = {
+                "bundle": "documents",
+                "input_files": V.load_status(item).get("input_files") or [],
+                "outputs": [pm["output_file"]],
+            }
+        V.set_state(item, "blueprint-ready", stage="ready", workflow=workflow,
+                    group=group, **bundle_fields, **state_fields)
         result.update({"prompt": pm["prompt"], "prompt_engine": pm["engine"],
                        "output_file": pm["output_file"], "output_type": pm["output_type"],
                        "prompt_ai_error": pm.get("ai_error"),
