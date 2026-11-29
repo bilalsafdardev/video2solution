@@ -1,37 +1,73 @@
 // React reader for generated deliverables, transcripts, and attached files.
-import {S, esc} from './shared.js'
+// All source text is rendered as React text nodes: no raw HTML for untrusted data.
+import {S} from './shared.js'
 
 const html = window.htm.bind(window.React.createElement)
+const React = window.React
+const CITATION = /\[([^\]\n,]+),\s*line\s+(\d+)\]/g
+const TIMESTAMP = /^(\[\d{2}:\d{2}(?::\d{2})?\])\s*(.*)$/
+export const LEAF_WINDOW = 200
 
-function formatDoc(text, tab) {
-  let body = esc(text || '')
-  if (tab === 'transcript') {
-    body = body.replace(/(\[\d{2}:\d{2}(?::\d{2})?\])/g, '<span class="ts">$1</span>')
+function inline(text, actions, key) {
+  const value = String(text ?? '')
+  const out = []
+  let cursor = 0
+  let match
+  CITATION.lastIndex = 0
+  while ((match = CITATION.exec(value))) {
+    if (match.index > cursor) out.push(value.slice(cursor, match.index))
+    const name = match[1]
+    const line = Number(match[2])
+    out.push(html`<button key=${`${key}-${match.index}`} type="button" className="cite"
+      title=${`Open ${name}, line ${line} in the source leaf`}
+      onClick=${() => actions.openSource?.(name, line)}>${match[0]}</button>`)
+    cursor = match.index + match[0].length
   }
+  if (cursor < value.length) out.push(value.slice(cursor))
+  return out.length ? out : ['']
+}
+
+function documentBody(text, tab, actions) {
+  let body = String(text || '')
+  let meta = ''
   if (body.startsWith('---\n')) {
     const end = body.indexOf('\n---\n', 4)
     if (end > 0) {
-      const meta = body.slice(4, end)
-      const rest = body.slice(end + 5)
-      return `<details class="metadata"><summary>Metadata</summary>${meta}</details><div class="doc-body">${rest}</div>`
+      meta = body.slice(4, end)
+      body = body.slice(end + 5)
     }
   }
-  return `<div class="doc-body">${body || 'No content yet.'}</div>`
+  const rows = []
+  if (meta) {
+    rows.push(html`<details className="metadata" key="meta"><summary>Metadata</summary><pre>${meta}</pre></details>`)
+  }
+  rows.push(html`<div className="doc-body" key="body">${body.split('\n').map((line, index) => {
+    const stamp = tab === 'transcript' ? TIMESTAMP.exec(line) : null
+    return html`<span key=${index}>${stamp
+      ? html`<span><span className="ts">${stamp[1]}</span> ${inline(stamp[2], actions, index)}</span>`
+      : inline(line, actions, index)}\n</span>`
+  })}</div>`)
+  return rows
 }
 
-function leafLines(text) {
-  let body = String(text || '')
-  if (body.startsWith('---\n')) {
-    const end = body.indexOf('\n---\n', 4)
-    if (end > 0) body = body.slice(end + 5)
-  }
-  return body.split('\n').slice(0, 160).map(line => {
-    const m = /^(\[\d{2}:\d{2}(?::\d{2})?\])\s*(.*)$/.exec(line)
-    return m ? {ts:m[1], text:m[2]} : {ts:'', text:line}
-  }).filter(row => row.text.trim())
+function leafRows(text, start, limit) {
+  const from = Math.max(0, start - 1)
+  return String(text || '').split('\n').map((line, index) => (
+    {number: index + 1, text: line}
+  )).slice(from, from + limit)
 }
 
 export function Reader({actions}) {
+  const [limit, setLimit] = React.useState(LEAF_WINDOW)
+  const leafRef = React.useRef(null)
+  const start = Math.max(1, S.leafStart || 1)
+  React.useEffect(() => setLimit(LEAF_WINDOW), [S.leafStart])
+  React.useEffect(() => {
+    const target = S.leafTarget
+    if (!target || !S.leafOpen || !leafRef.current?.querySelector) return
+    const el = leafRef.current.querySelector(`[data-line="${target.line}"]`)
+    if (el?.scrollIntoView) el.scrollIntoView({block: 'center'})
+  }, [S.leafTarget, S.leafOpen, limit])
   const data = S.reader || {}
   const activeTab = S.activeTab
   const tabs = S.currentDoc
@@ -56,6 +92,7 @@ export function Reader({actions}) {
     </div>`
   const inputFiles = (data.files || []).filter(f => String(f.path || '').startsWith('inputs/'))
   const outputFiles = (data.files || []).filter(f => !String(f.path || '').startsWith('inputs/'))
+  const totalLines = String(S.leafText || '').split('\n').length
   return html`
     <div className="panel-head reader-head">
       <h2 title=${data.title || 'Reader'}>${data.title || 'Reader'}</h2>
@@ -94,15 +131,20 @@ export function Reader({actions}) {
         ` : html`<div className="empty-state">No files attached for this item.</div>`}
       </div>` : html`
       ${S.leafOpen && data.outputType !== 'Document' && html`
-        <div className="leaf" role="region" aria-label="Source leaf">
-          <div className="leaf-head"><span>Source leaf</span><span>${esc(data.title || '')}</span></div>
-          <div className="leaf-note">Transcript lines from this item, in source order. Check each claim here before using the deliverable.</div>
-          ${leafLines(S.leafText).map((row, index) => html`
-            <div className="leaf-line" key=${index}>
-              ${row.ts && html`<span className="ts">${row.ts}</span> `}${row.text}
+        <div className="leaf" role="region" aria-label="Source leaf" ref=${leafRef}>
+          <div className="leaf-head"><span>Source leaf · ${S.leafName || 'transcript'}</span><span>${data.title || ''}</span></div>
+          <div className="leaf-note">Line numbers match the source file. Verify each claim here before using the deliverable.</div>
+          ${leafRows(S.leafText, start, limit).map(row => html`
+            <div className="leaf-line" key=${row.number} data-line=${row.number}>
+              <span className="leaf-line-number">${row.number}</span>
+              <span className="leaf-line-text">${row.text || ' '}</span>
             </div>`)}
-          ${!S.leafText && html`<div className="empty-state">No transcript is available for this item.</div>`}
+          ${totalLines > start + limit - 1 && html`
+            <button className="btn small leaf-more" type="button"
+                    onClick=${() => setLimit(n => n + LEAF_WINDOW)}>Load more lines</button>`}
+          ${!S.leafText && html`<div className="empty-state">No source text is available for this item.</div>`}
         </div>`}
-      <div className="doc-pane" role="tabpanel" tabIndex="0"
-           dangerouslySetInnerHTML=${{__html: formatDoc(data.text || '', activeTab)}} />`}`
+      <div className="doc-pane" role="tabpanel" tabIndex="0">
+        ${documentBody(data.text || '', activeTab, actions)}
+      </div>`}`
 }

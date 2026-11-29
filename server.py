@@ -591,6 +591,37 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(200 if data else 404, data or {"ok": False, "error": "job not found"})
         slug = q.get("slug", [""])[0]
         item = find_item(slug)
+        if u.path == "/api/source":
+            name = q.get("name", [""])[0]
+            safe = bool(name) and "\\" not in name and ".." not in name \
+                and Path(name).name == name
+            if not item or not safe:
+                return self.send_json(404, {"ok": False, "error": "source not found"})
+            path = None
+            if name == "transcript":
+                path = item / "transcript.md"
+            else:
+                for entry in V.load_status(item).get("input_files") or []:
+                    if entry.get("name") == name and entry.get("converted"):
+                        candidate = Path(entry["converted"])
+                        if not candidate.is_absolute():
+                            candidate = item / candidate
+                        if candidate.is_file():
+                            path = candidate
+                if path is None:
+                    for entry in D.list_documents():
+                        if entry.get("name") == name and entry.get("owner") == item.name:
+                            path = document_text_path(entry)
+                if path is None:
+                    for folder in ("inputs", "attachments"):
+                        candidate = item / folder / name
+                        if candidate.is_file() and candidate.suffix.lower() in (".md", ".txt"):
+                            path = candidate
+            if not path or not path.is_file():
+                return self.send_json(404, {"ok": False, "error": "source not found"})
+            return self.send_json(200, {"ok": True, "name": name,
+                                        "text": path.read_text(
+                                            encoding="utf-8", errors="replace")[:500000]})
         if u.path == "/api/item":
             if not item:
                 return self.send_json(404, {"ok": False, "error": "item not found"})

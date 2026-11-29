@@ -3,6 +3,7 @@ import {S, api, notify, post, say} from './components/shared.js'
 import {mountReactApp} from './components/react-app.js'
 import {onFinish, jobsRefresh, markStarted, stopRun, setJobStatus} from './components/jobs.js'
 import {startLive} from './components/live.js'
+import {openCitation} from './components/source-leaf.js'
 
 let dialogResolver = null
 let load = async () => {}
@@ -33,6 +34,9 @@ const actions = {
     S.currentDoc = null
     S.leafOpen = false
     S.leafText = ''
+    S.leafName = ''
+    S.leafTarget = null
+    S.leafStart = 1
     S.reader = {title:'Reader', kind:'Select an item', text:'Select an item from the library.', files:[]}
     notify()
   },
@@ -80,11 +84,17 @@ const actions = {
         }
       }
       S.leafText = text
+      S.leafName = 'transcript'
+      S.leafTarget = null
+      S.leafStart = 1
       S.leafOpen = true
     } catch (error) {
       say('Could not load the source leaf: ' + error.message, 'err')
     }
     notify()
+  },
+  openSource(name, line) {
+    return openCitation(name, line)
   },
   async show(tab='output') {
     if (!S.current) {

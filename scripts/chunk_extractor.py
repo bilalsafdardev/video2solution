@@ -55,21 +55,21 @@ def split_chunks(transcript, pairs):
     for name, text in sources:
         if not text:
             continue
-        for src, line, cnum, _lnum in X._source_lines(name, text):
+        for src, line, cnum, lnum in X._source_lines(name, text):
             key = (src, cnum)
             if key not in groups:
                 groups[key] = []
                 order.append(key)
-            groups[key].append(line)
+            groups[key].append((src, line, cnum, lnum))
     chunks = []
     for idx, (src, cnum) in enumerate(order, 1):
-        lines = groups[(src, cnum)]
-        stamps = [s for s in (_ts(l) for l in lines) if s]
+        labelled = groups[(src, cnum)]
+        stamps = [s for s in (_ts(row[1]) for row in labelled) if s]
         chunks.append({
-            "index": idx, "source": src, "source_chunk": cnum, "lines": lines,
-            "start": stamps[0] if stamps else "line 1",
+            "index": idx, "source": src, "source_chunk": cnum, "lines": labelled,
+            "start": stamps[0] if stamps else (f"line {labelled[0][3]}" if labelled else "line 1"),
             "end": stamps[-1] if stamps else "",
-            "chars": sum(len(l) + 1 for l in lines),
+            "chars": sum(len(row[1]) + 1 for row in labelled),
         })
     return chunks
 
@@ -117,7 +117,7 @@ def _scrub(text):
 
 def extract_chunk(chunk, instruction, target, workflow):
     """One chunk's extraction, in the shared dialect. Local, deterministic."""
-    raw = X.extract_intent("\n".join(chunk["lines"]), [], instruction, target, workflow)
+    raw = X.extract_lines(chunk["lines"], instruction, target, workflow)
     body = "\n".join(
         line for line in raw.splitlines()
         if not line.startswith(("## Extraction", "Target:", "Treat transcript and document text"))

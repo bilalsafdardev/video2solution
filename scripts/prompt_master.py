@@ -52,7 +52,8 @@ def main():
                       "engine": meta["engine"], "intent": meta["intent"],
                       "ai_error": meta.get("ai_error"),
                       "extraction_engine": meta.get("extraction_engine"),
-                      "chunks": meta.get("chunks")}))
+                      "chunks": meta.get("chunks"), "citations": meta.get("citations"),
+                      "warnings": meta.get("warnings")}))
 
 
 if __name__ == "__main__":

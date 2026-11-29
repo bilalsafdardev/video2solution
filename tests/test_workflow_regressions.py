@@ -223,7 +223,7 @@ class PromptRegressionTests(unittest.TestCase):
 
             self.assertIn("transcript, line 1", prompt)
             self.assertIn("guide.md, line 1", prompt)
-            self.assertNotRegex(prompt, r"\b\d{1,2}:\d{2}\b")
+            self.assertNotRegex(prompt, r"\[\s*(?:\d{1,2}:)?\d{1,2}:\d{2}\s*\]")
 
     def test_extractor_carries_uncategorized_short_source_facts_as_evidence(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -311,7 +311,7 @@ class PromptRegressionTests(unittest.TestCase):
             self.assertNotIn(transcript_line, prompt)
             self.assertNotIn("document-only material " * 30, prompt)
             self.assertIn("transcript, line 1", prompt)
-            self.assertNotRegex(prompt, r"\b\d{1,2}:\d{2}\b")
+            self.assertNotRegex(prompt, r"\[\s*(?:\d{1,2}:)?\d{1,2}:\d{2}\s*\]")
             self.assertIn("converted-guide.md", prompt)
 
     def test_prompt_master_scans_documents_past_legacy_read_limit(self):

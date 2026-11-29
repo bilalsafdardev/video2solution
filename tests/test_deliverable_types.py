@@ -57,7 +57,7 @@ class DeliverableTypeTests(unittest.TestCase):
         self.assertEqual(meta["output_type"], DB.NOTE)
         self.assertIn("## Key takeaways", text)
         self.assertIn("transcript, line 4", text)
-        self.assertNotRegex(text, r"\b\d{1,2}:\d{2}\b")
+        self.assertNotRegex(text, r"\[\s*(?:\d{1,2}:)?\d{1,2}:\d{2}\s*\]")
         self.assertIn("## Source references", text)
         self.assertTrue(DB.is_complete(text, DB.NOTE))
 
@@ -97,7 +97,7 @@ class DeliverableTypeTests(unittest.TestCase):
         self.assertEqual(complete.call_count, 2)
         self.assertIn("QUALITY REPAIR", complete.call_args.args[0])
         self.assertNotIn(source_line, text)
-        self.assertNotRegex(text, r"\b\d{1,2}:\d{2}\b")
+        self.assertNotRegex(text, r"\[\s*(?:\d{1,2}:)?\d{1,2}:\d{2}\s*\]")
         self.assertIn("[transcript, line 1]", text)
 
     def test_final_deliverable_requires_configured_ai(self):

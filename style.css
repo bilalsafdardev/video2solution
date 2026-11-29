@@ -237,6 +237,11 @@ select { min-width:0; text-overflow:ellipsis; appearance:auto }
 .leaf-note { font-size:var(--fs-xs); color:var(--color-muted); margin-bottom:var(--space-3) }
 .leaf-line { font:var(--fs-sm)/1.6 var(--font-mono); padding:var(--space-0) var(--space-2); border-left:var(--space-0) solid var(--color-rule) }
 .leaf-line .ts { background:var(--color-board); color:var(--color-ink) }
+.leaf-line { display:flex; gap:var(--space-2) }
+.leaf-line-number { flex:0 0 4ch; text-align:right; color:var(--color-muted); user-select:none }
+.leaf-line-text { white-space:pre-wrap; overflow-wrap:anywhere }
+.cite { font:inherit; color:var(--color-link); background:var(--color-board); border:var(--space-0) solid var(--color-rule); border-radius:var(--radius-sm); padding:0 var(--space-1); cursor:pointer }
+.leaf-more { margin-top:var(--space-2) }
 .file-section { margin-bottom:var(--space-4) }
 .file-section-head { display:flex; align-items:center; gap:var(--space-2); font-size:var(--fs-base); font-weight:700; margin-bottom:var(--space-2) }
 .frow { display:flex; justify-content:space-between; gap:var(--space-2); border:var(--space-0) solid var(--line); border-radius:var(--radius-md); padding:var(--space-3); margin-bottom:var(--space-2); background:var(--color-paper) }

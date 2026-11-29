@@ -103,6 +103,8 @@ def _pm_result(meta, default_engine="rule", output_file=None):
             "prompt": output_file, "output_file": output_file,
             "ai_error": meta.get("ai_error"),
             "extraction_engine": meta.get("extraction_engine"),
+            "citations": meta.get("citations"),
+            "warnings": meta.get("warnings"),
             "chunks": meta.get("chunks")}
 
 
@@ -278,6 +280,10 @@ def process_one(url, instruction, workflow, engine, docs, use_pm, target,
                                output_type)
         state_fields = {"prompt": pm["prompt"], "output_file": pm["output_file"],
                         "output_type": pm["output_type"], "error": None, "deep": bool(deep)}
+        if pm.get("warnings"):
+            state_fields["warnings"] = pm["warnings"]
+        if pm.get("citations"):
+            state_fields["citations"] = pm["citations"]
         if pm.get("chunks"):
             state_fields["chunks_done"] = pm["chunks"].get("chunks_done")
             state_fields["chunks_total"] = pm["chunks"].get("chunks_total")
@@ -295,7 +301,8 @@ def process_one(url, instruction, workflow, engine, docs, use_pm, target,
                        "output_file": pm["output_file"], "output_type": pm["output_type"],
                        "prompt_ai_error": pm.get("ai_error"),
                        "extraction_engine": pm.get("extraction_engine"),
-                       "chunks": pm.get("chunks"), "state": "ready"})
+                       "chunks": pm.get("chunks"), "citations": pm.get("citations"),
+                       "warnings": pm.get("warnings"), "state": "ready"})
 
     progress("Saving result to your library")
     record(item.name, workflow=workflow, stage="ready", url=url,
