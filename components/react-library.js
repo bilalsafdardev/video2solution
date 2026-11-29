@@ -81,9 +81,7 @@ function RowItem({ item, actions }) {
     <article className=${cx('row', S.current === item.slug && 'on', job && 'active')}
              data-slug=${item.slug} aria-busy=${job ? 'true' : 'false'}>
       <div className="rowtop">
-        ${item.thumbnail
-          ? html`<img className="thumb" src=${item.thumbnail} alt="" width="64" height="40" loading="lazy" referrerPolicy="no-referrer" />`
-          : html`<span className=${cx('thumb-accent', 'state-' + statusKind(stage))} aria-hidden="true" />`}
+        <span className=${cx('thumb-accent', 'state-' + statusKind(stage))} aria-hidden="true" />
         <button className="row-open" type="button" aria-label=${'Open ' + (item.title || item.slug)}
                 onClick=${() => actions.select(item.slug)}>
           <span className="t" title=${item.title || item.slug}>${item.title || item.slug}</span>

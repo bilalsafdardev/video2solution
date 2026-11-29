@@ -442,6 +442,15 @@ class UploadLimitTests(unittest.TestCase):
 
 
 class RerunRegressionTests(unittest.TestCase):
+    @staticmethod
+    def handler(path, response, method="GET", body=None):
+        return SimpleNamespace(
+            path=path, command=method,
+            headers={"Host": "127.0.0.1:8765", "X-V2S-Token": server.TOKEN},
+            server=SimpleNamespace(server_address=("127.0.0.1", 8765)),
+            body_json=lambda: body or {},
+            send_json=lambda code, data: response.update(code=code, data=data))
+
     def test_rerun_persists_instruction_override_before_starting_job(self):
         with tempfile.TemporaryDirectory() as tmp:
             item = Path(tmp) / "item"
@@ -449,10 +458,7 @@ class RerunRegressionTests(unittest.TestCase):
             (item / "instruction.txt").write_text("Old intention", encoding="utf-8")
             response = {}
             body = {"slug": "item", "step": "prompt", "instruction": "New intention"}
-            handler = SimpleNamespace(
-                path="/api/rerun", body_json=lambda: body,
-                send_json=lambda code, data: response.update(code=code, data=data),
-            )
+            handler = self.handler("/api/rerun", response, "POST", body)
 
             def start(fields, **kwargs):
                 self.assertEqual((item / "instruction.txt").read_text(encoding="utf-8"), "New intention")
@@ -472,10 +478,7 @@ class RerunRegressionTests(unittest.TestCase):
             item.mkdir()
             (item / "instruction.txt").write_text("Stored intention", encoding="utf-8")
             response = {}
-            handler = SimpleNamespace(
-                path="/api/item?slug=item",
-                send_json=lambda code, data: response.update(code=code, data=data),
-            )
+            handler = self.handler("/api/item?slug=item", response)
             with patch.object(server, "find_item", return_value=item), \
                  patch.object(server.V, "load_status", return_value={}):
                 server.Handler.do_GET(handler)
@@ -489,10 +492,7 @@ class RerunRegressionTests(unittest.TestCase):
             item.mkdir()
             (item / "NOTE.md").write_text("# Note\n", encoding="utf-8")
             response = {}
-            handler = SimpleNamespace(
-                path="/api/output?slug=item",
-                send_json=lambda code, data: response.update(code=code, data=data),
-            )
+            handler = self.handler("/api/output?slug=item", response)
             with patch.object(server, "find_item", return_value=item), \
                  patch.object(server.V, "load_status", return_value={"output_file": "NOTE.md"}):
                 server.Handler.do_GET(handler)
@@ -506,10 +506,8 @@ class RerunRegressionTests(unittest.TestCase):
             item.mkdir()
             (item / "instruction.txt").write_text("Saved intention", encoding="utf-8")
             response = {}
-            handler = SimpleNamespace(
-                path="/api/rerun", body_json=lambda: {"slug": "item", "step": "prompt"},
-                send_json=lambda code, data: response.update(code=code, data=data),
-            )
+            handler = self.handler("/api/rerun", response, "POST",
+                                   {"slug": "item", "step": "prompt"})
 
             def start(fields, **kwargs):
                 self.assertEqual((item / "instruction.txt").read_text(encoding="utf-8"), "Saved intention")
@@ -529,11 +527,9 @@ class RerunRegressionTests(unittest.TestCase):
                 item.mkdir()
                 (item / "instruction.txt").write_text("old", encoding="utf-8")
             response = {}
-            handler = SimpleNamespace(
-                path="/api/rerun",
-                body_json=lambda: {"batch": ["one", "two"], "step": "all", "instruction": "shared goal"},
-                send_json=lambda code, data: response.update(code=code, data=data),
-            )
+            handler = self.handler("/api/rerun", response, "POST",
+                                   {"batch": ["one", "two"], "step": "all",
+                                    "instruction": "shared goal"})
             def start(fields, slug, **kwargs):
                 self.assertEqual((items[slug] / "instruction.txt").read_text(encoding="utf-8"), "shared goal")
                 self.assertEqual(fields["instruction"], "shared goal")

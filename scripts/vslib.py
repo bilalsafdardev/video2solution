@@ -10,8 +10,27 @@ import re
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlparse
 
 APP_ROOT = Path(__file__).resolve().parent.parent
+YOUTUBE_HOSTS = frozenset({"youtube.com", "www.youtube.com", "m.youtube.com",
+                           "music.youtube.com", "youtu.be"})
+
+
+def valid_youtube_url(value):
+    """Only http(s) YouTube URLs, never an option or a lookalike host."""
+    text = str(value or "").strip()
+    if not text or text.startswith("-"):
+        return False
+    try:
+        parsed = urlparse(text)
+    except ValueError:
+        return False
+    return (parsed.scheme.lower() in ("http", "https")
+            and bool(parsed.hostname)
+            and parsed.hostname.lower() in YOUTUBE_HOSTS
+            and not parsed.username and not parsed.password)
+
 DEFAULT_LIBRARY = Path(os.environ.get("VS_LIBRARY", str(APP_ROOT / "library")))
 RESERVED_DIRS = {"documents", "trash", "data", "extractions"}
 

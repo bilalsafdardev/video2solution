@@ -5,12 +5,14 @@ One project directory. No daemon, no cloud, no auth. Jobs are cancellable.
 Adds Workflow A/B pipeline, stage badges, document library, duplicate detection,
 recoverable Remove (moves to trash/), and static component serving.
 """
+import functools
 import hashlib
 import io
 import json
 import mimetypes
 import os
 import queue
+import secrets
 import shutil
 import signal
 import subprocess
@@ -18,6 +20,7 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 import zipfile
 from email.parser import BytesParser
 from email.policy import default as email_policy
@@ -36,7 +39,48 @@ import extract_intent as X  # noqa: E402  # type: ignore
 import bundles as U    # noqa: E402  # type: ignore
 
 LIB = V.DEFAULT_LIBRARY
+TOKEN = secrets.token_urlsafe(32)
 PORT = int(os.environ.get("V2S_PORT", "8765"))
+MAX_JSON_BYTES = 1024 * 1024
+CSP = "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'"
+
+
+class RequestError(Exception):
+    """A client error with a JSON status code, never a dropped connection."""
+
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+
+
+def guarded(handler):
+    """Host, origin and token checks plus a JSON 500 for unexpected errors."""
+    @functools.wraps(handler)
+    def wrapped(self, *args, **kwargs):
+        try:
+            port = self.server.server_address[1]
+            host = self.headers.get("Host", "")
+            if host not in (f"127.0.0.1:{port}", f"localhost:{port}"):
+                return self.send_json(403, {"ok": False, "error": "host not allowed"})
+            if self.command in ("POST", "DELETE"):
+                origin = self.headers.get("Origin")
+                if origin and origin not in (f"http://127.0.0.1:{port}",
+                                             f"http://localhost:{port}"):
+                    return self.send_json(403, {"ok": False, "error": "origin not allowed"})
+                if not secrets.compare_digest(str(self.headers.get("X-V2S-Token") or ""), TOKEN):
+                    return self.send_json(403, {"ok": False, "error": "token required"})
+            return handler(self, *args, **kwargs)
+        except RequestError as exc:
+            return self.send_json(exc.code, {"ok": False, "error": str(exc)})
+        except Exception:
+            traceback.print_exc()
+            try:
+                return self.send_json(500, {"ok": False, "error": "internal server error"})
+            except Exception:
+                return None
+    return wrapped
+
+
 MAX_FILES = 20
 MAX_BYTES = 50 * 1024 * 1024
 MAX_REQUEST_BYTES = MAX_BYTES + 1024 * 1024
@@ -265,6 +309,9 @@ def watch_job(jid):
 def build_command(fields, attachments, script, force):
     cmd = [sys.executable, str(SCRIPTS / script)]
     if script == "pipeline.py":
+        url = str(fields.get("url") or "").strip()
+        if url and not V.valid_youtube_url(url):
+            return None
         instruction = str(fields.get("instruction") or fields.get("instructions") or "")
         cmd += ["--instruction", instruction]
         if not fields.get("target") and X._hermes_vault_setup(instruction):
@@ -286,15 +333,16 @@ def build_command(fields, attachments, script, force):
             cmd += ["--docs", *attachments]
     else:
         url = str(fields.get("url") or "").strip()
-        if not url.startswith("http"):
+        if not V.valid_youtube_url(url):
             return None
-        cmd.append(url)
         if fields.get("engine"):
             cmd += ["--engine", str(fields["engine"])]
         if fields.get("instructions"):
             cmd += ["--instructions", str(fields["instructions"])]
         if attachments:
             cmd += ["--attach", *attachments]
+        # End of options: the URL can never be read as an yt-dlp flag.
+        cmd += ["--", url]
     if force or str(fields.get("force", "")).lower() in ("1", "true", "on", "yes"):
         cmd.append("--force")
     return cmd
@@ -305,7 +353,9 @@ def start_job(fields, files=(), slug=None, force=False, script="ingest.py"):
     if script == "pipeline.py":
         if not (fields.get("url") or fields.get("instruction") or fields.get("instructions")):
             return {"ok": False, "error": "a URL or instruction is required"}
-    elif not key.startswith("http"):
+        if fields.get("url") and not V.valid_youtube_url(fields["url"]):
+            return {"ok": False, "error": "invalid YouTube URL"}
+    elif not V.valid_youtube_url(fields.get("url")):
         return {"ok": False, "error": "a valid YouTube URL is required"}
     jid = make_job_id(key, slug)
     with JLOCK:
@@ -396,6 +446,12 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         print(f"[v2s] {fmt % args}", flush=True)
 
+    def end_headers(self):
+        self.send_header("Content-Security-Policy", CSP)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        super().end_headers()
+
     def send_json(self, code, data):
         body = json.dumps(data, ensure_ascii=False).encode()
         self.send_response(code)
@@ -454,8 +510,22 @@ class Handler(BaseHTTPRequestHandler):
                     pass
 
     def body_json(self):
-        length = int(self.headers.get("Content-Length", 0))
-        return json.loads(self.rfile.read(length) or b"{}")
+        ctype = str(self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+        if ctype != "application/json":
+            raise RequestError(415, "application/json required")
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            raise RequestError(400, "invalid content length")
+        if length > MAX_JSON_BYTES:
+            raise RequestError(413, "JSON body exceeds 1 MiB")
+        try:
+            data = json.loads(self.rfile.read(length) or b"{}")
+        except (ValueError, UnicodeDecodeError):
+            raise RequestError(400, "malformed JSON")
+        if not isinstance(data, dict):
+            raise RequestError(400, "a JSON object is required")
+        return data
 
     def parse_multipart(self):
         ctype = self.headers.get("Content-Type", "")
@@ -480,12 +550,15 @@ class Handler(BaseHTTPRequestHandler):
                 fields[name] = payload.decode("utf-8", "replace")
         return fields, files
 
+    @guarded
     def do_GET(self):
         u = urlparse(self.path)
         if u.path == "/api/events":
             return self.stream_events()
         if u.path == "/":
             body = (APP / "index.html").read_bytes()
+            tag = f'<meta name="v2s-token" content="{TOKEN}">'.encode()
+            body = body.replace(b"</head>", tag + b"</head>")
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
@@ -666,6 +739,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         self.send_json(404, {"ok": False, "error": "unknown route"})
 
+    @guarded
     def do_DELETE(self):
         u = urlparse(self.path)
         if u.path.startswith("/api/groups/"):
@@ -677,6 +751,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(200, {"ok": True, "group": G.remove(group_id)})
         return self.send_json(404, {"ok": False, "error": "unknown route"})
 
+    @guarded
     def do_POST(self):
         u = urlparse(self.path)
         if u.path == "/api/groups":

@@ -33,8 +33,15 @@ export function say(text, kind='') {
   notify()
 }
 
+function launchToken() {
+  return document.querySelector('meta[name="v2s-token"]')?.content || ''
+}
+
 export async function api(path, options={}) {
-  const r = await fetch(path, options)
+  const method = String(options.method || 'GET').toUpperCase()
+  const headers = {...(options.headers || {})}
+  if (method === 'POST' || method === 'DELETE') headers['X-V2S-Token'] = launchToken()
+  const r = await fetch(path, {...options, headers})
   return r.json()
 }
 

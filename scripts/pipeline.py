@@ -145,6 +145,8 @@ def run_prompt_master(item, instruction, docs, target, enabled, workflow="A", de
 def process_one(url, instruction, workflow, engine, docs, use_pm, target,
                 step, force, library, playlist_mode, deep=False, output_type="auto",
                 playlist_parent=None, group=None, group_kind=None):
+    if url and not V.valid_youtube_url(url):
+        return {"ok": False, "error": "invalid YouTube URL", "reason": "invalid YouTube URL"}
     library = Path(library)
     output_type = DB.resolve_output_type(output_type, instruction)
     group = str(group or "").strip()[:120] or None
@@ -311,6 +313,8 @@ def process_one(url, instruction, workflow, engine, docs, use_pm, target,
 
 
 def run(args):
+    if getattr(args, "url", "") and not V.valid_youtube_url(args.url):
+        return {"ok": False, "error": "invalid YouTube URL"}
     library = Path(args.library)
     library.mkdir(parents=True, exist_ok=True)
     if args.is_playlist and I.is_playlist_url(args.url):

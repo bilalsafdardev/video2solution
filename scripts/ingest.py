@@ -117,14 +117,14 @@ def progress(msg):
 # ---------------------------------------------------------------- meta / playlist
 
 def yt_meta(url):
-    rc, out, err = run(["yt-dlp", "-J", "--skip-download", "--no-warnings", "--no-playlist", url], timeout=90)
+    rc, out, err = run(["yt-dlp", "-J", "--skip-download", "--no-warnings", "--no-playlist", "--", url], timeout=90)
     if rc != 0 or not out.strip():
         raise IngestError(f"metadata fetch failed: {err.strip()[-300:]}", retryable=True)
     return json.loads(out)
 
 
 def yt_playlist(url):
-    rc, out, err = run(["yt-dlp", "-J", "--flat-playlist", "--no-warnings", url], timeout=120)
+    rc, out, err = run(["yt-dlp", "-J", "--flat-playlist", "--no-warnings", "--", url], timeout=120)
     if rc != 0 or not out.strip():
         raise IngestError(f"playlist fetch failed: {err.strip()[-300:]}", retryable=True)
     return json.loads(out)
@@ -142,7 +142,7 @@ def fetch_vtt(url, tmp, langs, auto):
     rc, out, err = run([
         "yt-dlp", "--skip-download", "--no-warnings", "--no-playlist",
         flag, "--sub-langs", langs, "--sub-format", "vtt/best", "--convert-subs", "vtt",
-        "-o", str(tmp / f"{prefix}%(id)s.%(ext)s"), url], timeout=120)
+        "-o", str(tmp / f"{prefix}%(id)s.%(ext)s"), "--", url], timeout=120)
     vtts = sorted(tmp.glob(f"{prefix}*.vtt"))
     return vtts[0] if vtts else None
 
@@ -429,7 +429,7 @@ def download_audio(url, tmp):
     rc, out, err = run([
         "yt-dlp", "--no-playlist", "--no-warnings", "--concurrent-fragments", "4",
         "-f", "bestaudio[ext=m4a]/bestaudio/best",
-        "-o", str(tmp / "src.%(ext)s"), url], timeout=600)
+        "-o", str(tmp / "src.%(ext)s"), "--", url], timeout=600)
     srcs = [p for p in tmp.glob("src.*")]
     if rc != 0 or not srcs:
         raise IngestError(f"audio download failed: {err.strip()[-300:]}", retryable=True)
@@ -798,6 +798,9 @@ def main():
     ap.add_argument("--enum-only", action="store_true")
     ap.add_argument("--attach", nargs="*", default=[])
     args = ap.parse_args()
+    if not V.valid_youtube_url(args.url):
+        print(json.dumps({"ok": False, "reason": "invalid YouTube URL"}))
+        return 2
     library = Path(args.library).expanduser()
     library.mkdir(parents=True, exist_ok=True)
     try:

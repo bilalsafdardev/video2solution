@@ -120,7 +120,9 @@ class ApiUiFeatureTests(unittest.TestCase):
 
     def request(self, method, path, body=None):
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
-        headers = {"Content-Type": "application/json"} if body is not None else {}
+        headers = {"X-V2S-Token": server.TOKEN}
+        if body is not None:
+            headers["Content-Type"] = "application/json"
         try:
             conn.request(method, path,
                          body=json.dumps(body) if body is not None else None,
