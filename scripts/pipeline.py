@@ -31,11 +31,22 @@ import bundles as U        # noqa: E402
 APP_ROOT = V.APP_ROOT
 RECORDS = APP_ROOT / "data" / "records.json"
 _RECORD_THREAD_LOCK = threading.Lock()
-CURRENT = {"item": None, "library": None}
+CURRENT = {"item": None, "library": None, "items": [], "lock": threading.Lock()}
 
 
 def now():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def mark_active_items(state, **fields):
+    """Stop signal applies to every parallel playlist item, not just the last one."""
+    with CURRENT["lock"]:
+        items = list(dict.fromkeys(CURRENT.get("items") or []))
+        current = CURRENT.get("item")
+    if current and current not in items:
+        items.append(current)
+    for item in items:
+        V.set_state(item, state, **fields)
 
 
 def load_records():
@@ -198,6 +209,9 @@ def process_one(url, instruction, workflow, engine, docs, target,
                         output_type=output_type,
                         **({"playlist_parent": playlist_parent} if playlist_parent else {}))
             result = {"ok": True, "slug": item.name, "duplicate": False, "step": step}
+    elif workflow == "A":
+        return {"ok": False, "error": "Workflow A requires a YouTube URL",
+                "reason": "Workflow A requires a YouTube URL"}
     else:
         progress("Preparing uploaded files")
         slug = slug or f"{V.slugify(instruction[:60])}-direct"
@@ -224,7 +238,9 @@ def process_one(url, instruction, workflow, engine, docs, target,
         if step == "transcribe":
             return result
 
-    CURRENT["item"] = item
+    with CURRENT["lock"]:
+        CURRENT["items"].append(item)
+        CURRENT["item"] = item
     item.mkdir(parents=True, exist_ok=True)
     save_instruction(item, instruction)
 
@@ -422,13 +438,11 @@ def main():
         result = run(args)
     except KeyboardInterrupt:
         item = CURRENT.get("item")
-        if item:
-            V.set_state(item, "cancelled", stage="cancelled", error="stopped by user", retryable=True)
+        mark_active_items("cancelled", stage="cancelled", error="stopped by user", retryable=True)
         result = {"ok": False, "cancelled": True, "slug": item.name if item else None}
     except Exception as exc:
         item = CURRENT.get("item")
-        if item:
-            V.set_state(item, "failed", stage="failed", error=str(exc)[:500], retryable=True)
+        mark_active_items("failed", stage="failed", error=str(exc)[:500], retryable=True)
         result = {"ok": False, "error": str(exc)[:500]}
     print(json.dumps(result, ensure_ascii=False))
 

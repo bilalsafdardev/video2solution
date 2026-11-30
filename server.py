@@ -642,7 +642,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(200, data)
         q = parse_qs(u.query)
         if u.path == "/api/jobs":
-            return self.send_json(200, {"ok": True, "jobs": [job_view(j) for j in list(JOBS)]})
+            return self.send_json(200, {"ok": True, "jobs": [
+                row for row in (job_view(j) for j in list(JOBS)) if row]})
         if u.path == "/api/job":
             data = job_view(q.get("id", [""])[0])
             return self.send_json(200 if data else 404, data or {"ok": False, "error": "job not found"})
