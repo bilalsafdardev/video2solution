@@ -146,7 +146,6 @@ flowchart LR
 | `scripts/ai_client.py` | Groq/OpenRouter calls, budget checks, provider fallback, call log |
 | `scripts/rate_limit.py` | Shared file-locked RPM/TPM/RPD/TPD/audio limiter with cooldowns |
 | `scripts/classify.py` | Lightweight instruction classification helper |
-| `scripts/state.py` | Small CLI state helper |
 | `scripts/prompt_master.py` | CLI adapter to `document_builder` for scripting |
 | `scripts/trash.py` | Trash listing, eligibility, sweep, safe purge |
 | `scripts/purge_trash.py` | CLI adapter for purging |
