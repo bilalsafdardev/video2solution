@@ -35,7 +35,6 @@ import vslib as V  # noqa: E402
 import documents as D  # noqa: E402
 import groups as G     # noqa: E402
 import trash as T      # noqa: E402  # type: ignore
-import extract_intent as X  # noqa: E402  # type: ignore
 import bundles as U    # noqa: E402  # type: ignore
 
 LIB = V.DEFAULT_LIBRARY
@@ -314,12 +313,11 @@ def build_command(fields, attachments, script, force):
             return None
         instruction = str(fields.get("instruction") or fields.get("instructions") or "")
         cmd += ["--instruction", instruction]
-        if not fields.get("target") and X._hermes_vault_setup(instruction):
-            cmd += ["--target", "Hermes"]
         for key, flag in (("url", "--url"), ("workflow", "--workflow"), ("engine", "--engine"),
                           ("target", "--target"), ("step", "--step"),
                           ("slug", "--slug"),
                           ("output_type", "--output-type"),
+                          ("template", "--template"),
                           ("playlist_mode", "--playlist-mode"),
                           ("group", "--group"), ("group_kind", "--group-kind")):
             if fields.get(key):

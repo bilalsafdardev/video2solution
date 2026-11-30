@@ -13,7 +13,7 @@ Code-level review, 29 Nov 2026. Evidence tags: *read* = from reading the code (e
 ## Decisions I need from you
 
 - **D1, same source with a new instruction:** keep every deliverable as its own versioned run, or overwrite? S2 adds a safety net either way; S4 needs your answer.
-- **D2, model budget:** which provider and model will do the synthesis, what is the maximum input per call, and what monthly spend ceiling (if any) are you willing to set? Needed for S5.
+- **D2, model budget:** which provider and model will do the synthesis, what is the maximum input per call, and what monthly spend ceiling (if any) are you willing to set? Needed for S5. **Decided 2026-11-30: Groq free tier, model `openai/gpt-oss-120b` (current repo default; chosen from Groq's live model list), 16,000 input tokens per call, $0 monthly spend ceiling.** No live or judge calls without explicit approval; S5's baseline runs local/cached only.
 - **D3, citations:** keep `[source, line N]` only, or also add a video deep link (`t=` seconds) so a reader can check the moment in the video? S3 makes line citations correct either way. **Decided 2026-11-29: keep `[source, line N]` only. No deep link.**
 - **D4, test tooling:** may a dev-only browser test dependency (Playwright) be added? Needed for S6.
 - **D5, platform:** is Linux/macOS only acceptable? The code uses `fcntl` and `killpg`.

@@ -11,7 +11,9 @@ Uses the configured AI client for final deliverables. The deterministic
 rule-based builder is available only when explicitly requested by local callers;
 it is not presented as a finished AI synthesis. Source text is untrusted data.
 """
+import hashlib
 import json
+import os
 import re
 from pathlib import Path
 
@@ -28,6 +30,11 @@ MAX_SOURCE_CHARS = 60_000
 SOURCE_BRIEF_CHARS = 12_000
 BRIEF_BULLETS_PER_SECTION = 4
 MAX_OUTPUT_TOKENS = 2048
+PROMPT_VERSION = "5"
+PROVIDER = "groq"
+MODEL = os.environ.get("V2S_AI_MODEL", "openai/gpt-oss-120b")
+INPUT_BUDGET = int(os.environ.get("V2S_INPUT_TOKEN_BUDGET", "16000"))
+EVIDENCE_MODES = ("heuristic", "full", "mapreduce")
 AI_ENABLED = True
 CHUNKED_EXTRACTION = True
 SECRET_MARKERS = ("api_key", "apikey", "secret", "password", "token=", "bearer ")
@@ -192,14 +199,15 @@ def _title(instruction, item):
     return base[0].upper() + base[1:]
 
 
-def _is_vault_setup(target, instruction):
+def _is_vault_setup(target, instruction, template=None):
     try:
-        return X._is_hermes(target) and X._hermes_vault_setup(instruction)
+        return (str(template or "") == "hermes-vault"
+                or (X._is_hermes(target) and X._hermes_vault_setup(instruction)))
     except Exception:
         return False
 
 
-def _system(intent, target, instruction=""):
+def _system(intent, target, instruction="", template=None):
     base = (
         "You are an expert knowledge synthesizer and technical writer. "
         "Extract the distinct facts, decisions, mechanisms, relationships, conditions, "
@@ -240,7 +248,7 @@ def _system(intent, target, instruction=""):
         base += (" Write a downstream prompt as a pair with exactly these sections: # Title, "
                  "## System and ## User. Put role, safety, and grounding requirements in System; "
                  "put the concrete task and supplied context in User. Do not expand it into a guide.")
-    if _is_vault_setup(target, instruction):
+    if _is_vault_setup(target, instruction, template):
         base += " " + " ".join(X.VAULT_REQUIRED_RESULT)
     return base
 
@@ -436,7 +444,7 @@ def citation_report(document, extraction):
     return {"total": len(cited), "valid": len(cited) - len(invalid), "bad": bad}
 
 
-def _front_matter(title, intent, target, workflow, sources, citations=None):
+def _front_matter(title, intent, target, workflow, sources, citations=None, provenance=None):
     lines = [
         "---",
         f"title: {json.dumps(title, ensure_ascii=False)}",
@@ -448,6 +456,9 @@ def _front_matter(title, intent, target, workflow, sources, citations=None):
     if citations is not None:
         lines.append("citations: " + json.dumps(
             {"total": citations["total"], "valid": citations["valid"]}))
+    for key in ("provider", "model", "prompt_version", "evidence_mode", "source_sha256"):
+        if provenance and provenance.get(key):
+            lines.append(f"{key}: {provenance[key]}")
     return "\n".join(lines + ["---", ""])
 
 
@@ -494,7 +505,8 @@ def _numbered_steps(rows):
     return out
 
 
-def build_rule_based(item, instruction, docs, target, workflow, intent=None, extraction=None):
+def build_rule_based(item, instruction, docs, target, workflow, intent=None,
+                      extraction=None, template=None):
     intent = intent or classify(instruction)
     transcript, pairs = _sources_for(item, docs)
     if extraction is None:
@@ -520,7 +532,7 @@ def build_rule_based(item, instruction, docs, target, workflow, intent=None, ext
                         "No alternatives were explicitly stated in the supplied sources.")
         out += _section("Verification", sections.get("Success criteria"),
                         "No success criteria were supplied; define checks before considering the task complete.")
-        if X._is_hermes(target) and X._hermes_vault_setup(instruction):
+        if _is_vault_setup(target, instruction, template):
             out += ["## Required Result", *X.VAULT_REQUIRED_RESULT, ""]
         out += _section("Sources", sources, "No source material was supplied.")
     elif intent == DIRECTIVE:
@@ -573,8 +585,48 @@ def build_rule_based(item, instruction, docs, target, workflow, intent=None, ext
     return "\n".join(out).rstrip() + "\n"
 
 
+def _needs_chunking(transcript, pairs, deep=False):
+    """Chunk when either the transcript OR the documents exceed the threshold."""
+    total = len(str(transcript or "")) + sum(
+        len(str(text or "")) for _, text in (pairs or ()))
+    return bool(CHUNKED_EXTRACTION and (deep or total > CX.CHUNK_THRESHOLD))
+
+
+def normalize_evidence_mode(value=None):
+    mode = str(value or os.environ.get("V2S_EVIDENCE_MODE", "heuristic")).strip().lower()
+    if mode not in EVIDENCE_MODES:
+        raise ValueError(f"unknown evidence_mode: {mode}; choose from {EVIDENCE_MODES}")
+    return mode
+
+
+def resolve_evidence_mode(mode, transcript, pairs, budget=INPUT_BUDGET):
+    """Return (effective mode, whole-source-used). Full falls back when oversized."""
+    mode = normalize_evidence_mode(mode)
+    if mode != "full":
+        return mode, False
+    total = len(str(transcript or "")) + sum(len(str(t or "")) for _, t in (pairs or ()))
+    return ("full", True) if total <= int(budget) * 3 else ("heuristic", False)
+
+
+def _whole_source_brief(transcript, pairs, budget=INPUT_BUDGET):
+    """One labelled line per source line, bounded by the per-call input budget."""
+    rows = []
+    sources = ([("transcript", transcript)] if transcript else []) + list(pairs or ())
+    for name, text in sources:
+        for number, raw in enumerate(str(text or "").splitlines(), 1):
+            line = " ".join(raw.split())
+            if line:
+                rows.append(f"- {line} — [{name}, line {number}]")
+    return "\n".join(rows)[:max(1, int(budget) * 3)]
+
+
+def _source_sha256(transcript, pairs):
+    payload = "\n".join([str(transcript or "")] + [str(t or "") for _, t in (pairs or ())])
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
 def build_meta(item, instruction, docs, target, workflow, allow_ai=True, deep=False,
-               output_type="auto"):
+               output_type="auto", evidence_mode=None, template=None):
     intent = resolve_output_type(output_type, instruction)
     if allow_ai and not ai_available():
         raise RuntimeError(
@@ -584,21 +636,32 @@ def build_meta(item, instruction, docs, target, workflow, allow_ai=True, deep=Fa
     transcript, pairs = _sources_for(item, docs)
     title = _title(instruction, item)
     sources = (["transcript"] if transcript else []) + [name for name, _ in pairs]
-    chunked = CHUNKED_EXTRACTION and (deep or len(transcript or "") > CX.CHUNK_THRESHOLD)
-    chunk_texts = None
-    chunk_stats = None
-    if chunked:
-        result = CX.run_chunked(item, transcript, pairs, instruction, target, workflow)
-        extraction = result["compiled"]
-        chunk_texts = result["chunks"]
-        chunk_stats = result["stats"]
-        brief = CX.brief_from_chunks(chunk_texts, result["chunks_meta"])
+    mode, used_full = resolve_evidence_mode(evidence_mode, transcript, pairs)
+    prov = {"provider": PROVIDER, "model": MODEL, "prompt_version": PROMPT_VERSION,
+            "evidence_mode": mode, "source_sha256": _source_sha256(transcript, pairs)}
+    if used_full:
+        chunked = False
+        chunk_texts = None
+        chunk_stats = None
+        extraction = _whole_source_brief(transcript, pairs)
+        brief = extraction
     else:
-        extraction = X.extract_intent(transcript, pairs, instruction, target, workflow)
-        brief = _brief(extraction, instruction=instruction)
+        chunked = _needs_chunking(transcript, pairs, deep) or mode == "mapreduce"
+        chunk_texts = None
+        chunk_stats = None
+        if chunked:
+            result = CX.run_chunked(item, transcript, pairs, instruction, target, workflow)
+            extraction = result["compiled"]
+            chunk_texts = result["chunks"]
+            chunk_stats = result["stats"]
+            brief = CX.brief_from_chunks(chunk_texts, result["chunks_meta"])
+        else:
+            extraction = X.extract_intent(transcript, pairs, instruction, target, workflow,
+                                          template)
+            brief = _brief(extraction, instruction=instruction)
     evidence_omitted = 0
     if allow_ai:
-        system = _system(intent, target, instruction)
+        system = _system(intent, target, instruction, template)
         budget = getattr(ai_client, "TPM_BUDGET", 6000)
         repair_note = ""
         desired_reserve = MAX_OUTPUT_TOKENS
@@ -629,7 +692,7 @@ def build_meta(item, instruction, docs, target, workflow, allow_ai=True, deep=Fa
             report = citation_report(doc, extraction)
             document = _strip_output_timestamps(
                 _front_matter(_output_title(doc, title), intent, target, workflow,
-                              sources, citations=report) + doc
+                              sources, citations=report, provenance=prov) + doc
             )
             issues = []
             if not is_complete(document, intent):
@@ -674,7 +737,8 @@ def build_meta(item, instruction, docs, target, workflow, allow_ai=True, deep=Fa
             raise RuntimeError("AI deliverable generation produced no document.")
         engine = "ai"
     else:
-        doc = build_rule_based(item, instruction, docs, target, workflow, intent, extraction)
+        doc = build_rule_based(item, instruction, docs, target, workflow, intent, extraction,
+                               template)
         doc = _strip_output_timestamps(doc)
         engine = "rule"
     custom = _custom_title(item)
@@ -685,14 +749,15 @@ def build_meta(item, instruction, docs, target, workflow, allow_ai=True, deep=Fa
     final_report = citation_report(doc, extraction)
     document = _strip_output_timestamps(
         _front_matter(_output_title(doc, title), intent, target, workflow,
-                      sources, citations=final_report) + doc
+                      sources, citations=final_report, provenance=prov) + doc
     )
     if not is_complete(document, intent):
         raise RuntimeError("deliverable failed the completion check")
     meta = {"intent": intent, "output_type": intent, "engine": engine, "title": title,
             "extraction_engine": "chunked" if chunked else "flat",
             "evidence_omitted": evidence_omitted if allow_ai else 0,
-            "citations": {"total": final_report["total"], "valid": final_report["valid"]}}
+            "citations": {"total": final_report["total"], "valid": final_report["valid"]},
+            **prov}
     if final_report["bad"]:
         meta["warnings"] = ["Unresolved source citations: " + ", ".join(final_report["bad"])]
     if chunk_stats:
@@ -701,6 +766,6 @@ def build_meta(item, instruction, docs, target, workflow, allow_ai=True, deep=Fa
 
 
 def build(item, instruction, docs, target, workflow, allow_ai=True, deep=False,
-          output_type="auto"):
+          output_type="auto", evidence_mode=None, template=None):
     return build_meta(item, instruction, docs, target, workflow, allow_ai, deep,
-                      output_type)[0]
+                      output_type, evidence_mode, template)[0]

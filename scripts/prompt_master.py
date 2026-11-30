@@ -35,12 +35,13 @@ def main():
     ap.add_argument("--workflow", choices=["A", "B"], default="A")
     ap.add_argument("--deep", action="store_true")
     ap.add_argument("--output-type", choices=("auto", *DB.OUTPUT_TYPES), default="auto")
+    ap.add_argument("--template", default="")
     ap.add_argument("--out")
     a = ap.parse_args()
     item = Path(a.item)
     instr = read(a.instruction) if Path(a.instruction).is_file() else a.instruction
     text, meta = DB.build_meta(item, instr, a.docs, a.target, a.workflow, deep=a.deep,
-                               output_type=a.output_type)
+                               output_type=a.output_type, template=a.template)
     out = Path(a.out or DB.OUTPUT_FILES[meta["intent"]])
     if not out.is_absolute():
         out = item / out

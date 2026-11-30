@@ -112,7 +112,7 @@ def _norm(bullet):
 
 def _scrub(text):
     return "\n".join(ln for ln in str(text or "").splitlines()
-                     if not any(m in ln.lower() for m in X.SECRET_MARKERS))
+                     if not X._has_secret_shape(ln))
 
 
 def extract_chunk(chunk, instruction, target, workflow):

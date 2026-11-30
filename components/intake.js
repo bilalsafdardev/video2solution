@@ -12,6 +12,7 @@ export function Intake({actions}) {
   const [instruction, setInstruction] = useState('')
   const [engine, setEngine] = useState('auto')
   const [outputType, setOutputType] = useState('prompt')
+  const [template, setTemplate] = useState('')
   const [isPlaylist, setIsPlaylist] = useState(false)
   const [playlistMode, setPlaylistMode] = useState('parallel')
   const [busy, setBusy] = useState(false)
@@ -56,6 +57,7 @@ export function Intake({actions}) {
     const data = {
       workflow, url: cleanUrl, instructions: cleanInstruction, engine,
       output_type: outputType, is_playlist: isPlaylist, playlist_mode: playlistMode,
+      template,
     }
     setBusy(true)
     try {
@@ -134,6 +136,14 @@ export function Intake({actions}) {
             <option value="prompt">Prompt — System and User pair</option>
           </select>
           <span className="helper">Prompt is the default.</span>
+        </div>
+        <div className="field">
+          <label htmlFor="template">Template (optional)</label>
+          <select id="template" value=${template} onChange=${e => setTemplate(e.target.value)}>
+            <option value="">None — use the default result</option>
+            <option value="hermes-vault">Hermes Vault setup guide</option>
+          </select>
+          <span className="helper">Adds a fixed Required Result contract for that template.</span>
         </div>
       </fieldset>
 

@@ -5,7 +5,9 @@
 
 # User data and derived artifacts — regenerable, bulky, or private
 library/
-data/
+data/*
+!data/evals/
+!data/evals/*.json
 trash/
 
 # Build tooling (frontend)

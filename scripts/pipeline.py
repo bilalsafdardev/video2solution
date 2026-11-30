@@ -109,14 +109,20 @@ def _pm_result(meta, default_engine="rule", output_file=None):
             "extraction_engine": meta.get("extraction_engine"),
             "citations": meta.get("citations"),
             "warnings": meta.get("warnings"),
-            "chunks": meta.get("chunks")}
+            "chunks": meta.get("chunks"),
+            "provider": meta.get("provider"),
+            "model": meta.get("model"),
+            "prompt_version": meta.get("prompt_version"),
+            "evidence_mode": meta.get("evidence_mode"),
+            "source_sha256": meta.get("source_sha256")}
 
 
 def run_prompt_master(item, instruction, docs, target, enabled, workflow="A", deep=False,
-                      output_type="auto", allow_ai=True):
+                      output_type="auto", allow_ai=True, template=None):
     if not enabled:
         text, meta = DB.build_meta(item, instruction, docs, target, workflow, deep=deep,
-                                   output_type=output_type, allow_ai=allow_ai)
+                                   output_type=output_type, allow_ai=allow_ai,
+                                   template=template)
         if not DB.is_complete(text, meta["intent"]):
             raise RuntimeError("deliverable failed the completion check — not marked ready")
         output_file = DB.OUTPUT_FILES[meta["intent"]]
@@ -149,7 +155,7 @@ def run_prompt_master(item, instruction, docs, target, enabled, workflow="A", de
 
 def process_one(url, instruction, workflow, engine, docs, use_pm, target,
                 step, force, library, playlist_mode, deep=False, output_type="auto",
-                playlist_parent=None, group=None, group_kind=None, slug=None):
+                playlist_parent=None, group=None, group_kind=None, slug=None, template=None):
     if url and not V.valid_youtube_url(url):
         return {"ok": False, "error": "invalid YouTube URL", "reason": "invalid YouTube URL"}
     library = Path(library)
@@ -304,9 +310,12 @@ def process_one(url, instruction, workflow, engine, docs, use_pm, target,
                         if path.is_file():
                             converted.append(str(path))
         pm = run_prompt_master(item, instruction, converted, target, use_pm, workflow, deep,
-                               output_type)
+                               output_type, template=template)
         state_fields = {"prompt": pm["prompt"], "output_file": pm["output_file"],
                         "output_type": pm["output_type"], "error": None, "deep": bool(deep)}
+        for key in ("provider", "model", "prompt_version", "evidence_mode", "source_sha256"):
+            if pm.get(key):
+                state_fields[key] = pm[key]
         combined_warnings = list(dict.fromkeys(
             status_warnings
             + (warnings if step in ("all", "documents") else [])
@@ -385,6 +394,7 @@ def run(args):
                         force=args.force, library=parent, playlist_mode=args.playlist_mode,
                         deep=getattr(args, "deep", False),
                         output_type=getattr(args, "output_type", "auto"),
+                        template=getattr(args, "template", ""),
                         playlist_parent=parent.name,
                         group=getattr(args, "group", None),
                         group_kind=getattr(args, "group_kind", None))
@@ -402,6 +412,7 @@ def run(args):
                        args.docs, args.use_prompt_master, args.target, args.step,
                        args.force, library, args.playlist_mode, getattr(args, "deep", False),
                        getattr(args, "output_type", "auto"),
+                       template=getattr(args, "template", ""),
                        group=getattr(args, "group", None),
                        group_kind=getattr(args, "group_kind", None),
                        slug=getattr(args, "slug", None) or None)
@@ -425,6 +436,7 @@ def main():
     ap.add_argument("--step", choices=["all", "transcribe", "documents", "prompt"], default="all")
     ap.add_argument("--playlist-mode", choices=["parallel", "sequential"], default="parallel")
     ap.add_argument("--is-playlist", action="store_true")
+    ap.add_argument("--template", default="", help="optional template name (hermes-vault)")
     ap.add_argument("--deep", action="store_true",
                     help="chunked extraction into per-chunk .md evidence, then compile")
     ap.add_argument("--force", action="store_true")
