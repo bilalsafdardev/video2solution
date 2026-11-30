@@ -83,7 +83,6 @@ ends in `-direct`.
 | `library/` | all video/playlist items (moved inside this project) |
 | `data/` | `documents.json`, `records.json`, copied documents |
 | `trash/` | recoverable removals |
-| `skills/prompt-master/` | stand-alone optional MIT skill (reviewed, no network) |
 | `CHANGELOG.md` | full chronological change record |
 
 ## Notes
