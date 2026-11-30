@@ -268,7 +268,7 @@ class FrontendFeatureTests(unittest.TestCase):
         self.assertNotIn("opt-in", source)
 
     def test_smallest_type_is_readable(self):
-        css = (ROOT / "style.scss").read_text(encoding="utf-8")
+        css = (ROOT / "style.css").read_text(encoding="utf-8")
         self.assertIn("--fs-xs:14px", css)
         self.assertNotIn("--fs-xs:13px", css)
         self.assertIn("min-height:var(--space-7); font-size:var(--fs-xs)", css)
@@ -283,7 +283,7 @@ class FrontendFeatureTests(unittest.TestCase):
         source = (ROOT / "components" / "dialogs.js").read_text(encoding="utf-8")
         self.assertNotIn("style=${entry.danger", source)
         self.assertIn("className=${entry.danger ? 'danger' : ''}", source)
-        css = (ROOT / "style.scss").read_text(encoding="utf-8")
+        css = (ROOT / "style.css").read_text(encoding="utf-8")
         self.assertIn(".menu button.danger { color:var(--color-failed); background:var(--color-board) }", css)
 
     def test_drawers_have_no_kicker_eyebrows(self):
