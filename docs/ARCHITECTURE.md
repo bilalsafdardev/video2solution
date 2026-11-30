@@ -145,7 +145,6 @@ flowchart LR
 | `scripts/chunk_extractor.py` | Long-transcript chunking, per-chunk evidence, compile step |
 | `scripts/ai_client.py` | Groq/OpenRouter calls, budget checks, provider fallback, call log |
 | `scripts/rate_limit.py` | Shared file-locked RPM/TPM/RPD/TPD/audio limiter with cooldowns |
-| `scripts/classify.py` | Lightweight instruction classification helper |
 | `scripts/prompt_master.py` | CLI adapter to `document_builder` for scripting |
 | `scripts/trash.py` | Trash listing, eligibility, sweep, safe purge |
 | `scripts/purge_trash.py` | CLI adapter for purging |
