@@ -305,57 +305,41 @@ def watch_job(jid):
             JOBS.pop(k, None)
 
 
-def build_command(fields, attachments, script, force):
-    cmd = [sys.executable, str(SCRIPTS / script)]
-    if script == "pipeline.py":
-        url = str(fields.get("url") or "").strip()
-        if url and not V.valid_youtube_url(url):
-            return None
-        instruction = str(fields.get("instruction") or fields.get("instructions") or "")
-        cmd += ["--instruction", instruction]
-        for key, flag in (("url", "--url"), ("workflow", "--workflow"), ("engine", "--engine"),
-                          ("target", "--target"), ("step", "--step"),
-                          ("slug", "--slug"),
-                          ("output_type", "--output-type"),
-                          ("template", "--template"),
-                          ("playlist_mode", "--playlist-mode"),
-                          ("group", "--group"), ("group_kind", "--group-kind")):
-            if fields.get(key):
-                cmd += [flag, str(fields[key])]
-        if fields.get("deep"):
-            cmd.append("--deep")
-        for key, flag in (("use_prompt_master", "--use-prompt-master"),
-                          ("is_playlist", "--is-playlist")):
-            if str(fields.get(key, "")).lower() in ("1", "true", "on", "yes"):
-                cmd.append(flag)
-        if attachments:
-            cmd += ["--docs", *attachments]
-    else:
-        url = str(fields.get("url") or "").strip()
-        if not V.valid_youtube_url(url):
-            return None
-        if fields.get("engine"):
-            cmd += ["--engine", str(fields["engine"])]
-        if fields.get("instructions"):
-            cmd += ["--instructions", str(fields["instructions"])]
-        if attachments:
-            cmd += ["--attach", *attachments]
-        # End of options: the URL can never be read as an yt-dlp flag.
-        cmd += ["--", url]
+def build_command(fields, attachments, force):
+    cmd = [sys.executable, str(SCRIPTS / "pipeline.py")]
+    url = str(fields.get("url") or "").strip()
+    if url and not V.valid_youtube_url(url):
+        return None
+    instruction = str(fields.get("instruction") or fields.get("instructions") or "")
+    cmd += ["--instruction", instruction]
+    for key, flag in (("url", "--url"), ("workflow", "--workflow"), ("engine", "--engine"),
+                      ("target", "--target"), ("step", "--step"),
+                      ("slug", "--slug"),
+                      ("output_type", "--output-type"),
+                      ("template", "--template"),
+                      ("playlist_mode", "--playlist-mode"),
+                      ("group", "--group"), ("group_kind", "--group-kind")):
+        if fields.get(key):
+            cmd += [flag, str(fields[key])]
+    if fields.get("deep"):
+        cmd.append("--deep")
+    for key, flag in (("use_prompt_master", "--use-prompt-master"),
+                      ("is_playlist", "--is-playlist")):
+        if str(fields.get(key, "")).lower() in ("1", "true", "on", "yes"):
+            cmd.append(flag)
+    if attachments:
+        cmd += ["--docs", *attachments]
     if force or str(fields.get("force", "")).lower() in ("1", "true", "on", "yes"):
         cmd.append("--force")
     return cmd
 
 
-def start_job(fields, files=(), slug=None, force=False, script="ingest.py"):
+def start_job(fields, files=(), slug=None, force=False):
     key = str(fields.get("url") or fields.get("instruction") or fields.get("instructions") or time.time())
-    if script == "pipeline.py":
-        if not (fields.get("url") or fields.get("instruction") or fields.get("instructions")):
-            return {"ok": False, "error": "a URL or instruction is required"}
-        if fields.get("url") and not V.valid_youtube_url(fields["url"]):
-            return {"ok": False, "error": "invalid YouTube URL"}
-    elif not V.valid_youtube_url(fields.get("url")):
-        return {"ok": False, "error": "a valid YouTube URL is required"}
+    if not (fields.get("url") or fields.get("instruction") or fields.get("instructions")):
+        return {"ok": False, "error": "a URL or instruction is required"}
+    if fields.get("url") and not V.valid_youtube_url(fields["url"]):
+        return {"ok": False, "error": "invalid YouTube URL"}
     jid = make_job_id(key, slug)
     with JLOCK:
         running = JOBS.get(jid)
@@ -369,7 +353,7 @@ def start_job(fields, files=(), slug=None, force=False, script="ingest.py"):
             path = Path(cleanup) / Path(name).name
             path.write_bytes(payload)
             attachments.append(str(path))
-    cmd = build_command(fields, attachments, script, force)
+    cmd = build_command(fields, attachments, force)
     if not cmd:
         if cleanup:
             shutil.rmtree(cleanup, ignore_errors=True)
@@ -712,13 +696,12 @@ class Handler(BaseHTTPRequestHandler):
                                         "output_type": st.get("output_type", "prompt"),
                                         "output_file": st.get("output_file", "PROMPT.md"),
                                         "duplicate": st.get("duplicate"), "retryable": st.get("retryable", False)})
-        if u.path in ("/api/blueprint", "/api/transcript", "/api/prompt", "/api/output"):
+        if u.path in ("/api/transcript", "/api/output"):
             if u.path == "/api/output":
                 output_file = V.load_status(item).get("output_file", "PROMPT.md") if item else ""
                 name = output_file if output_file in OUTPUT_FILES else ""
             else:
-                name = {"blueprint": "BLUEPRINT.md", "transcript": "transcript.md",
-                        "prompt": "PROMPT.md"}[u.path.rsplit("/", 1)[-1]]
+                name = "transcript.md"
             path = item / name if item else None
             if not path or not name or not path.is_file():
                 return self.send_json(404, {"ok": False, "error": "not found"})
@@ -818,7 +801,7 @@ class Handler(BaseHTTPRequestHandler):
             if not row:
                 return self.send_json(404, {"ok": False, "error": "target not found"})
             return self.send_json(200, {"ok": True, "kind": kind, "item": row})
-        if u.path in ("/api/ingest", "/api/run", "/api/upload"):
+        if u.path == "/api/run":
             ctype = self.headers.get("Content-Type", "")
             if "multipart/form-data" in ctype:
                 try:
@@ -835,12 +818,11 @@ class Handler(BaseHTTPRequestHandler):
                 if output_type not in OUTPUT_TYPES:
                     return self.send_json(400, {"ok": False, "error": "unsupported output type"})
                 fields["output_type"] = output_type
-            script = "pipeline.py" if u.path == "/api/run" else "ingest.py"
-            res = start_job(fields, files, script=script)
+            res = start_job(fields, files)
             if res.get("ok") and files:
                 res["uploaded"] = [{"name": n, "bytes": len(b)} for n, b in files]
             return self.send_json(200 if res.get("ok") else 400, res)
-        if u.path in ("/api/job/stop", "/api/stop"):
+        if u.path == "/api/job/stop":
             body = self.body_json()
             return self.send_json(200, stop_job(str(body.get("id") or body.get("job") or "")))
         if u.path == "/api/retry":
@@ -850,7 +832,7 @@ class Handler(BaseHTTPRequestHandler):
             if not fields:
                 return self.send_json(404, {"ok": False, "error": "item has no stored instruction/URL"})
             fields["step"] = body.get("step") or fields.get("step") or "all"
-            res = start_job(fields, slug=slug, force=False, script="pipeline.py")
+            res = start_job(fields, slug=slug, force=False)
             return self.send_json(200 if res.get("ok") else 400, res)
         if u.path == "/api/rerun":
             body = self.body_json()
@@ -881,8 +863,7 @@ class Handler(BaseHTTPRequestHandler):
                         continue
                     fields["instruction"] = instruction
                     fields["instructions"] = instruction
-                results.append(start_job(fields, slug=str(slug), force=bool(body.get("force")),
-                                       script="pipeline.py"))
+                results.append(start_job(fields, slug=str(slug), force=bool(body.get("force"))))
             return self.send_json(200, {"ok": any(r.get("ok") for r in results), "jobs": results})
         if u.path == "/api/duplicate":
             body = self.body_json()

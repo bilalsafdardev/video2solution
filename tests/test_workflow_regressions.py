@@ -637,7 +637,7 @@ class StaticPathRegressionTests(unittest.TestCase):
 
 class TargetWiringTests(unittest.TestCase):
     def test_run_command_passes_target(self):
-        cmd = server.build_command({"instruction": "x", "target": "AI agent"}, [], "pipeline.py", False)
+        cmd = server.build_command({"instruction": "x", "target": "AI agent"}, [], False)
         self.assertIn("--target", cmd)
         self.assertEqual(cmd[cmd.index("--target") + 1], "AI agent")
 
@@ -645,13 +645,13 @@ class TargetWiringTests(unittest.TestCase):
         cmd = server.build_command({
             "instruction": "Write a step-by-step guide to set up a Hermes vault",
             "template": "hermes-vault",
-        }, [], "pipeline.py", False)
+        }, [], False)
         self.assertIn("--template", cmd or [])
         self.assertEqual(cmd[cmd.index("--template") + 1], "hermes-vault")
         self.assertNotIn("--target", cmd or [])
 
     def test_run_command_omits_target_when_absent(self):
-        cmd = server.build_command({"instruction": "x"}, [], "pipeline.py", False)
+        cmd = server.build_command({"instruction": "x"}, [], False)
         self.assertNotIn("--target", cmd)
 
 

@@ -358,10 +358,10 @@ The UI talks to these local endpoints. Nothing is exposed beyond this machine.
 | `GET` | `/api/trash` | Trash listing, purge candidates, last/next sweep |
 | `GET` | `/api/jobs` · `/api/job?id=` | Job list / one job |
 | `GET` | `/api/events` | **SSE stream** — `job`, `library`, `trash` events |
-| `GET` | `/api/item?slug=` · `/api/blueprint` · `/api/transcript` · `/api/output` · `/api/file` | Item detail and artifacts |
-| `POST` | `/api/run` · `/api/ingest` · `/api/upload` | Start a run / ingest |
+| `GET` | `/api/item?slug=` · `/api/transcript` · `/api/output` · `/api/file` | Item detail and artifacts |
+| `POST` | `/api/run` | Start a run |
 | `POST` | `/api/retry` · `/api/rerun` · `/api/duplicate` | Resume or re-run |
-| `POST` | `/api/remove` · `/api/job/stop` · `/api/stop` | Move to `trash/` · stop a job |
+| `POST` | `/api/remove` · `/api/job/stop` | Move to `trash/` · stop a job |
 | `POST` | `/api/trash/purge` | Requires `{"confirm": true}`; `{"dry_run": true}` previews; `{"paths": [...]}` deletes selected files or item directories, otherwise the 24 h rule runs |
 
 `docs/` is **not** reachable through `/static`; the manual is served only by the

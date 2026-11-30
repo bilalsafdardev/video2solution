@@ -94,12 +94,6 @@ class SecurityTests(unittest.TestCase):
                 self.assertFalse(json.loads(payload)["ok"])
                 self.assertEqual(server.JOBS, {})
 
-    def test_ingest_argv_puts_separator_before_url(self):
-        cmd = server.build_command({"url": VALID_URL, "engine": "auto"}, [], "ingest.py", False)
-        self.assertIn("--", cmd)
-        self.assertEqual(cmd[cmd.index("--") + 1], VALID_URL)
-        self.assertEqual(cmd[-1], VALID_URL)
-
     def test_index_has_token_meta_and_all_responses_have_security_headers(self):
         status, headers, body = self.request("GET", "/")
         self.assertEqual(status, 200)

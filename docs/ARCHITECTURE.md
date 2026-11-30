@@ -599,9 +599,7 @@ All routes are on `127.0.0.1`. There is no auth by design.
 | `/api/jobs` | Active jobs |
 | `/api/job?id=` | Single job |
 | `/api/item?slug=` | Run detail and files |
-| `/api/blueprint?slug=` | Blueprint text |
 | `/api/transcript?slug=` | Transcript text |
-| `/api/prompt?slug=` | Prompt text |
 | `/api/output?slug=` | Selected deliverable text |
 | `/api/file?slug=&path=` | Allowed run file |
 
@@ -612,9 +610,7 @@ All routes are on `127.0.0.1`. There is no auth by design.
 | `/api/groups` | Create topic group |
 | `/api/rename` | Rename item, document, group, or playlist |
 | `/api/run` | Start `pipeline.py` with full workflow |
-| `/api/ingest` | Start `ingest.py` (ingest path) |
-| `/api/upload` | Start `ingest.py` with attachments |
-| `/api/job/stop`, `/api/stop` | Stop active job |
+| `/api/job/stop` | Stop active job |
 | `/api/retry` | Retry one item |
 | `/api/rerun` | Batch rerun with optional instruction override |
 | `/api/duplicate` | URL/hash duplicate check |
