@@ -110,9 +110,9 @@ class DeliverableTypeTests(unittest.TestCase):
 
     def test_pipeline_writes_selected_artifact_name(self):
         with patch.object(DB, "AI_ENABLED", False):
-            result = pipeline.run_prompt_master(
+            result = pipeline.build_prompt(
                 self.item, "Prepare the requested deliverable", [],
-                "AI agent", False, output_type=DB.NOTE, allow_ai=False,
+                "AI agent", output_type=DB.NOTE, allow_ai=False,
             )
         self.assertEqual(result["output_file"], "NOTE.md")
         self.assertTrue((self.item / "NOTE.md").is_file())

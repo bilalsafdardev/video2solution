@@ -12,7 +12,6 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import document_builder  # noqa: E402
 import ingest  # noqa: E402
 import pipeline  # noqa: E402
-import prompt_master  # noqa: E402
 
 MEDIA_EXT = (".mp4", ".webm", ".m4a", ".mp3", ".wav", ".mkv", ".opus", ".ogg", ".aac", ".flac")
 LONG_TEXT = ("This is a sufficiently long transcript line so the quality gate "
@@ -137,8 +136,8 @@ class DocumentBuilderTests(unittest.TestCase):
             item = Path(tmp) / "item"
             item.mkdir()
             (item / "transcript.md").write_text("[00:01] Purpose: demo.\n", encoding="utf-8")
-            result = pipeline.run_prompt_master(
-                item, "Write a guide", [], "AI agent", False, "A", allow_ai=False)
+            result = pipeline.build_prompt(
+                item, "Write a guide", [], "AI agent", "A", allow_ai=False)
             out = item / result["prompt"]
             self.assertEqual(out.suffix, ".md")
             text = out.read_text(encoding="utf-8")

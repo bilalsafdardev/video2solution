@@ -145,7 +145,6 @@ flowchart LR
 | `scripts/chunk_extractor.py` | Long-transcript chunking, per-chunk evidence, compile step |
 | `scripts/ai_client.py` | Groq/OpenRouter calls, budget checks, provider fallback, call log |
 | `scripts/rate_limit.py` | Shared file-locked RPM/TPM/RPD/TPD/audio limiter with cooldowns |
-| `scripts/prompt_master.py` | CLI adapter to `document_builder` for scripting |
 | `scripts/trash.py` | Trash listing, eligibility, sweep, safe purge |
 | `scripts/purge_trash.py` | CLI adapter for purging |
 
@@ -417,7 +416,7 @@ If any hit is found, the UI shows **Redo anyway**, which resubmits with `force=t
 2. Creates/reuses the run folder.
 3. Handles Workflow A ingest or Workflow B bundle creation.
 4. Converts documents/bundle files.
-5. Calls `run_prompt_master`.
+5. Calls `build_prompt`, the single local document-builder path.
 6. Saves final state and result.
 
 `run(args)` wraps `process_one` and adds playlist handling.

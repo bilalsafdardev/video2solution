@@ -323,10 +323,8 @@ def build_command(fields, attachments, force):
             cmd += [flag, str(fields[key])]
     if fields.get("deep"):
         cmd.append("--deep")
-    for key, flag in (("use_prompt_master", "--use-prompt-master"),
-                      ("is_playlist", "--is-playlist")):
-        if str(fields.get(key, "")).lower() in ("1", "true", "on", "yes"):
-            cmd.append(flag)
+    if str(fields.get("is_playlist", "")).lower() in ("1", "true", "on", "yes"):
+        cmd.append("--is-playlist")
     if attachments:
         cmd += ["--docs", *attachments]
     if force or str(fields.get("force", "")).lower() in ("1", "true", "on", "yes"):

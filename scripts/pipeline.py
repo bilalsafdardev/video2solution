@@ -5,7 +5,7 @@ Workflow A: URL -> transcript -> instruction + documents -> executable prompt.
 Workflow B: instruction + documents -> executable prompt (no transcription).
 
 Stages are written to status.json after every step, so a stop never leaves a
-half-state. The prompt-master block is local, stand-alone, and optional.
+half-state. The prompt builder is local, stand-alone, and deterministic.
 """
 import argparse
 import fcntl
@@ -98,11 +98,11 @@ def simple_prompt(item, instruction, workflow, docs=(), target="AI agent", deep=
                     output_type=output_type, allow_ai=allow_ai)
 
 
-def _pm_result(meta, default_engine="rule", output_file=None):
+def _build_result(meta, output_file=None):
     output_type = meta.get("output_type") or meta.get("intent") or DB.PROMPT
     output_file = output_file or meta.get("output_file") or DB.OUTPUT_FILES.get(
         output_type, DB.OUTPUT_FILES[DB.PROMPT])
-    return {"engine": meta.get("engine", default_engine),
+    return {"engine": meta.get("engine", "rule"),
             "intent": output_type, "output_type": output_type,
             "prompt": output_file, "output_file": output_file,
             "ai_error": meta.get("ai_error"),
@@ -117,43 +117,20 @@ def _pm_result(meta, default_engine="rule", output_file=None):
             "source_sha256": meta.get("source_sha256")}
 
 
-def run_prompt_master(item, instruction, docs, target, enabled, workflow="A", deep=False,
-                      output_type="auto", allow_ai=True, template=None):
-    if not enabled:
-        text, meta = DB.build_meta(item, instruction, docs, target, workflow, deep=deep,
-                                   output_type=output_type, allow_ai=allow_ai,
-                                   template=template)
-        if not DB.is_complete(text, meta["intent"]):
-            raise RuntimeError("deliverable failed the completion check — not marked ready")
-        output_file = DB.OUTPUT_FILES[meta["intent"]]
-        V.backup_before_overwrite(item / output_file)
-        V.atomic_write_text(item / output_file, text)
-        return _pm_result(meta, output_file=output_file)
-    resolved_type = DB.resolve_output_type(output_type, instruction)
-    output_file = DB.OUTPUT_FILES[resolved_type]
-    cmd = [sys.executable, str(SCRIPTS / "prompt_master.py"),
-           "--item", str(item), "--instruction", str(item / "instruction.txt"),
-           "--target", target, "--workflow", workflow, "--output-type", resolved_type,
-           "--out", output_file]
-    if deep:
-        cmd.append("--deep")
-    if docs:
-        cmd += ["--docs", *map(str, docs)]
-    import subprocess
-    p = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
-    if p.returncode != 0:
-        raise RuntimeError(f"prompt-master failed: {p.stderr[-400:]}")
-    meta = {}
-    for line in reversed(p.stdout.strip().splitlines()):
-        try:
-            meta = json.loads(line)
-            break
-        except ValueError:
-            continue
-    return _pm_result(meta, default_engine="prompt-master", output_file=output_file)
+def build_prompt(item, instruction, docs, target, workflow="A", deep=False,
+                 output_type="auto", allow_ai=True, template=None):
+    text, meta = DB.build_meta(item, instruction, docs, target, workflow, deep=deep,
+                               output_type=output_type, allow_ai=allow_ai,
+                               template=template)
+    if not DB.is_complete(text, meta["intent"]):
+        raise RuntimeError("deliverable failed the completion check — not marked ready")
+    output_file = DB.OUTPUT_FILES[meta["intent"]]
+    V.backup_before_overwrite(item / output_file)
+    V.atomic_write_text(item / output_file, text)
+    return _build_result(meta, output_file=output_file)
 
 
-def process_one(url, instruction, workflow, engine, docs, use_pm, target,
+def process_one(url, instruction, workflow, engine, docs, target,
                 step, force, library, playlist_mode, deep=False, output_type="auto",
                 playlist_parent=None, group=None, group_kind=None, slug=None, template=None):
     if url and not V.valid_youtube_url(url):
@@ -309,8 +286,8 @@ def process_one(url, instruction, workflow, engine, docs, use_pm, target,
                         path = V.resolve_item_path(item, converted_path)
                         if path.is_file():
                             converted.append(str(path))
-        pm = run_prompt_master(item, instruction, converted, target, use_pm, workflow, deep,
-                               output_type, template=template)
+        pm = build_prompt(item, instruction, converted, target, workflow, deep,
+                          output_type, template=template)
         state_fields = {"prompt": pm["prompt"], "output_file": pm["output_file"],
                         "output_type": pm["output_type"], "error": None, "deep": bool(deep)}
         for key in ("provider", "model", "prompt_version", "evidence_mode", "source_sha256"):
@@ -390,7 +367,7 @@ def run(args):
                 url = f"https://www.youtube.com/watch?v={url}"
             return dict(url=url, instruction=args.instruction or entry.get("title", ""),
                         workflow=args.workflow, engine=args.engine, docs=args.docs,
-                        use_pm=args.use_prompt_master, target=args.target, step=args.step,
+                        target=args.target, step=args.step,
                         force=args.force, library=parent, playlist_mode=args.playlist_mode,
                         deep=getattr(args, "deep", False),
                         output_type=getattr(args, "output_type", "auto"),
@@ -409,7 +386,7 @@ def run(args):
                 "slug": parent.name, "path": str(parent), "count": len(results),
                 "results": results}
     return process_one(args.url, args.instruction, args.workflow, args.engine,
-                       args.docs, args.use_prompt_master, args.target, args.step,
+                       args.docs, args.target, args.step,
                        args.force, library, args.playlist_mode, getattr(args, "deep", False),
                        getattr(args, "output_type", "auto"),
                        template=getattr(args, "template", ""),
@@ -426,7 +403,6 @@ def main():
     ap.add_argument("--workflow", choices=["A", "B"], default="A")
     ap.add_argument("--engine", default="auto")
     ap.add_argument("--docs", nargs="*", default=[])
-    ap.add_argument("--use-prompt-master", action="store_true")
     ap.add_argument("--target", default="AI agent")
     ap.add_argument("--group", default="",
                     help="topic group for this run; documents and items share it")

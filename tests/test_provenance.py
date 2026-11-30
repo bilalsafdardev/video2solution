@@ -44,12 +44,12 @@ class ProvenanceTests(unittest.TestCase):
         self.assertEqual(mode, "heuristic")
         self.assertFalse(used_full)
 
-    def test_pm_result_forwards_provenance(self):
+    def test_build_result_forwards_provenance(self):
         meta = {"intent": DB.NOTE, "engine": "ai",
                 "provider": "groq", "model": "openai/gpt-oss-120b",
                 "prompt_version": DB.PROMPT_VERSION, "evidence_mode": "heuristic",
                 "source_sha256": "abc123"}
-        row = P._pm_result(meta)
+        row = P._build_result(meta)
         for key in ("provider", "model", "prompt_version", "evidence_mode", "source_sha256"):
             self.assertIn(key, row)
 

@@ -150,7 +150,7 @@ class CitationValidatorTests(unittest.TestCase):
         with patch.object(pipeline, "RECORDS", Path(self.tmp.name) / "records.json"), \
              patch.object(pipeline.DB, "build_meta", return_value=(document, meta)):
             result = pipeline.process_one(
-                "", "Write a note", "B", "auto", [], False, "AI agent", "all",
+                "", "Write a note", "B", "auto", [], "AI agent", "all",
                 True, library, "sequential")
         status = json.loads((library / result["slug"] / "status.json").read_text(encoding="utf-8"))
         self.assertTrue(any("line 99" in w for w in status["warnings"]))

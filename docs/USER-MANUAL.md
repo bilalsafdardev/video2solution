@@ -118,10 +118,10 @@ Hermes **and** "vault / wiki / knowledge base". A Hermes request that is *not* a
 vault setup gets the target label but no extra section, because the builder has
 no other Hermes-specific transformation to apply.
 
-> The old **Use prompt-master** checkbox is gone. Both paths it chose between
-> call the same `document_builder`, so it changed only whether the work ran
-> in-process or in a subprocess — never the output. The CLI adapter
-> (`scripts/prompt_master.py`, `--use-prompt-master`) still exists for scripting.
+> The old **Use prompt-master** checkbox and its CLI adapter are gone. Both paths
+> it chose between called the same `document_builder`, so it changed only whether
+> the work ran in-process or in a subprocess — never the output. Prompt generation
+> now always runs locally through `scripts/document_builder.py`.
 
 ---
 

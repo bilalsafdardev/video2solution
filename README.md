@@ -94,9 +94,8 @@ ends in `-direct`.
 - Pipeline stages are written to `status.json` after each step, so Stop never leaves
   a broken state. Stage reruns do not re-transcribe.
 - Playlists can run in `parallel` (max 3 workers) or `sequential` (1-by-1).
-- Prompt generation is one local path (`scripts/document_builder.py`). The former
-  prompt-master checkbox is gone because both of its branches converged on that
-  builder; the CLI adapter (`--use-prompt-master`) remains for scripting.
+- Prompt generation is one local path (`scripts/document_builder.py`); the old
+  prompt-master adapter and its `--use-prompt-master` flag were removed.
 - Full rules and verification: `docs/ARCHITECTURE.md` and `docs/IMPROVEMENT-PLAN.md`.
 - The frontend is **React 18, vendored** (no Node, no build step); the library updates live.
 - In-app manual: `docs/USER-MANUAL.md`, served at `/api/manual`. Hardening plan and decisions:

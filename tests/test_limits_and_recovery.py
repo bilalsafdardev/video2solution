@@ -101,7 +101,7 @@ class AtomicWriteTests(unittest.TestCase):
             with patch.object(pipeline.DB, "build_meta",
                               return_value=("# broken", {"engine": "rule", "intent": "guide"})):
                 with self.assertRaises(RuntimeError):
-                    pipeline.run_prompt_master(item, "Write a guide", [], "AI agent", False, "A")
+                    pipeline.build_prompt(item, "Write a guide", [], "AI agent", "A")
             self.assertFalse((item / "PROMPT.md").exists())
 
 

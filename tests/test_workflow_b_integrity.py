@@ -62,8 +62,8 @@ class IntegrityTests(unittest.TestCase):
         self.b_status()
         (self.item / "instruction.txt").write_text("Saved instruction", encoding="utf-8")
         (self.item / "GUIDE.md").write_text("good guide\n", encoding="utf-8")
-        with patch.object(P, "run_prompt_master", return_value=prompt_result()) as pm:
-            result = P.process_one("", "Saved instruction", "B", "auto", [], False,
+        with patch.object(P, "build_prompt", return_value=prompt_result()) as pm:
+            result = P.process_one("", "Saved instruction", "B", "auto", [],
                                    "AI agent", "prompt", False, self.library, "sequential", slug="demo-direct")
         self.assertTrue(result["ok"])
         converted = pm.call_args.args[2]
@@ -78,14 +78,14 @@ class IntegrityTests(unittest.TestCase):
         meta = {"intent": "guide", "output_type": "guide", "engine": "rule", "title": "x"}
         with patch.object(P.DB, "build_meta", return_value=("# New guide\n", meta)), \
              patch.object(P.DB, "is_complete", return_value=True):
-            P.run_prompt_master(self.item, "Instruction", [], "AI agent", False, "B")
+            P.build_prompt(self.item, "Instruction", [], "AI agent", "B")
         copies = sorted((self.item / "history").glob("*/GUIDE.md"))
         self.assertTrue(any(p.read_text(encoding="utf-8") == "good guide\n" for p in copies))
 
     def test_b_all_rerun_without_uploads_keeps_inputs(self):
         self.b_status()
-        with patch.object(P, "run_prompt_master", return_value=prompt_result()) as pm:
-            P.process_one("", "Saved instruction", "B", "auto", [], False,
+        with patch.object(P, "build_prompt", return_value=prompt_result()) as pm:
+            P.process_one("", "Saved instruction", "B", "auto", [],
                           "AI agent", "all", False, self.library, "sequential", slug="demo-direct")
         self.assertEqual(pm.call_args.args[2][0].endswith("abc123.md"), True)
         self.assertEqual(len(V.load_status(self.item)["input_files"]), 1)
@@ -98,8 +98,8 @@ class IntegrityTests(unittest.TestCase):
                             {"state": "ready", "workflow": "A", "video_id": "abc"})
         (item / "instruction.txt").write_text("Make a guide", encoding="utf-8")
         with patch.object(P.I, "yt_meta", side_effect=AssertionError("network called")), \
-             patch.object(P, "run_prompt_master", return_value=prompt_result()):
-            P.process_one(VALID_URL, "Make a guide", "A", "auto", [], False, "AI agent",
+             patch.object(P, "build_prompt", return_value=prompt_result()):
+            P.process_one(VALID_URL, "Make a guide", "A", "auto", [], "AI agent",
                           "prompt", False, self.library, "sequential", slug=item.name)
         self.assertEqual((item / "status.json").is_file(), True)
 
@@ -113,7 +113,7 @@ class IntegrityTests(unittest.TestCase):
                 {"id": "bad", "name": "paper.pdf", "type": "PDF", "converted": None,
                  "convert_status": "error", "reason": "no tool"}]):
             with self.assertRaisesRegex(RuntimeError, "no tool"):
-                P.process_one("", "Only a bad file", "B", "auto", [doc], False,
+                P.process_one("", "Only a bad file", "B", "auto", [doc],
                               "AI agent", "all", False, self.library, "sequential", slug="demo-direct")
 
     def test_partial_conversion_warns_but_continues(self):
@@ -121,8 +121,8 @@ class IntegrityTests(unittest.TestCase):
             {"name": "reference.md", "converted": "inputs/.converted/abc123.md"},
             {"name": "bad.pdf", "converted": None, "convert_status": "error",
              "reason": "no tool"}])
-        with patch.object(P, "run_prompt_master", return_value=prompt_result()):
-            P.process_one("", "Instruction", "B", "auto", [], False,
+        with patch.object(P, "build_prompt", return_value=prompt_result()):
+            P.process_one("", "Instruction", "B", "auto", [],
                           "AI agent", "prompt", False, self.library, "sequential", slug="demo-direct")
         status = V.load_status(self.item)
         self.assertTrue(any("bad.pdf" in w or "1 of 2" in w for w in status.get("warnings", [])))
