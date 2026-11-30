@@ -26,7 +26,7 @@ export function startLive({onTrash} = {}) {
     return {stop: stopPolling, fallback}
   }
 
-  source.onopen = () => { setLiveStreamStatus(); jobsRefresh() }
+  source.onopen = () => { setLiveStreamStatus(); jobsRefresh(); stopPolling() }
   source.addEventListener('job', () => jobsRefresh())
   source.addEventListener('library', () => jobsRefresh())
   source.addEventListener('progress', event => {

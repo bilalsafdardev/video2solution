@@ -132,7 +132,7 @@ export function Reader({actions}) {
       </div>` : html`
       ${S.leafOpen && data.outputType !== 'Document' && html`
         <div className="leaf" role="region" aria-label="Source leaf" ref=${leafRef}>
-          <div className="leaf-head"><span>Source leaf · ${S.leafName || 'transcript'}</span><span>${data.title || ''}</span></div>
+          <div className="leaf-head"><span>Source leaf · ${S.leafName || 'transcript'}</span></div>
           <div className="leaf-note">Line numbers match the source file. Verify each claim here before using the deliverable.</div>
           ${leafRows(S.leafText, start, limit).map(row => html`
             <div className="leaf-line" key=${row.number} data-line=${row.number}>

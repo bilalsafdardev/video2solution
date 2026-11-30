@@ -121,7 +121,7 @@ function LibraryApp({ actions }) {
     if (S.category !== 'all' && categoryOf(i) !== S.category) return false
     if (S.playlist !== 'all' && i.parent !== S.playlist && i.slug !== S.playlist) return false
     if (!stageMatches(i, S.filterStage)) return false
-    if (S.query && !JSON.stringify(i).toLowerCase().includes(S.query)) return false
+    if (S.query && !JSON.stringify(i).toLowerCase().includes(S.query.toLowerCase())) return false
     return true
   })
   const groups = Object.fromEntries(CATS.map(c => [c[0], []]))
