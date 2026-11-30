@@ -75,9 +75,8 @@ STAGE_LABELS = {
 }
 
 # State machine (Blueprint.md §3.1)
-STATES = ["queued", "ingesting", "understanding", "blueprint-ready",
-          "building", "verifying", "done", "archived", "failed"]
-DONE_STATES = {"understanding", "blueprint-ready", "building", "verifying", "done", "archived"}
+STATES = ["queued", "ingesting", "understanding", "blueprint-ready", "failed"]
+DONE_STATES = {"understanding", "blueprint-ready"}
 
 
 def now_iso():
@@ -308,8 +307,7 @@ def _row(item: Path, st: dict, parent) -> dict:
     if not stage:
         stage = {
             "queued": "queued", "ingesting": "transcribing", "understanding": "documents",
-            "blueprint-ready": "ready", "building": "prompting", "verifying": "prompting",
-            "done": "ready", "archived": "ready", "failed": "failed",
+            "blueprint-ready": "ready", "failed": "failed",
         }.get(state, "queued")
     return {
         "slug": item.name,
