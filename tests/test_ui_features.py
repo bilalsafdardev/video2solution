@@ -104,6 +104,7 @@ class ApiUiFeatureTests(unittest.TestCase):
             mock.patch.object(G, "REGISTRY", self.group_registry),
             mock.patch.object(D, "REGISTRY", self.doc_registry),
             mock.patch.object(D, "DOCS_DIR", self.doc_dir),
+            mock.patch.object(D, "APP_ROOT", Path(self.tmp.name)),
         ]
         for patch in self.patches:
             patch.start()
@@ -131,6 +132,19 @@ class ApiUiFeatureTests(unittest.TestCase):
             return resp.status, resp.getheader("Content-Disposition"), resp.read()
         finally:
             conn.close()
+
+    def test_workflow_a_owned_attachment_is_visible_in_item_files(self):
+        source = self.doc_dir / "upload.txt"
+        source.write_text("hello world", encoding="utf-8")
+        V.set_state(self.item, "ready", stage="ready", workflow="A")
+        with mock.patch.object(D, "to_markdown", return_value=None):
+            entry, _ = D.register(source, owner=self.item.name)
+        status, _, body = self.request("GET", "/api/item?slug=demo-direct")
+        self.assertEqual(status, 200)
+        files = json.loads(body)["files"]
+        match = [f for f in files if f.get("docId") == entry["id"]]
+        self.assertEqual(len(match), 1, files)
+        self.assertEqual(match[0]["path"], "inputs/upload.txt")
 
     def test_delete_group_endpoint_removes_group(self):
         group = G.ensure("React basics", "documents")

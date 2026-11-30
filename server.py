@@ -196,14 +196,31 @@ def find_item_by_url(url):
     return None
 
 
-def legacy_bundle_files(item):
-    """Old Workflow B runs kept inputs in documents.json; show them as one bundle."""
+def legacy_bundle_files(item, existing_names=None):
+    """Show run-owned registry documents in the item Files tab.
+
+    Legacy Workflow B runs kept inputs here as one bundle. Workflow A uploads
+    live in the same registry, so both workflows expose them on the item.
+    Documents stay hidden from the standalone Document Library.
+    """
     state = V.load_status(item)
-    if state.get("workflow") != "B" or state.get("input_files"):
+    workflow = state.get("workflow")
+    if workflow not in ("A", "B"):
         return []
-    return [{"name": d.get("name"), "bytes": int(d.get("bytes") or 0),
-             "path": "inputs/" + str(d.get("name")), "docId": d.get("id")}
-            for d in D.list_documents() if d.get("owner") == item.name]
+    if workflow == "B" and state.get("input_files"):
+        return []
+    known: set[str] = set(existing_names or ())
+    out = []
+    for d in D.list_documents():
+        if d.get("owner") != item.name:
+            continue
+        name = str(d.get("name") or "")
+        if name in known:
+            continue
+        out.append({"name": name, "bytes": int(d.get("bytes") or 0),
+                    "path": "inputs/" + name, "docId": d.get("id")})
+        known.add(name)
+    return out
 
 
 def item_files(item):
@@ -217,7 +234,7 @@ def item_files(item):
         p = item / name
         if p.is_file():
             out.append({"name": name, "bytes": p.stat().st_size, "path": name})
-    out += legacy_bundle_files(item)
+    out += legacy_bundle_files(item, {entry["name"] for entry in out})
     return out
 
 

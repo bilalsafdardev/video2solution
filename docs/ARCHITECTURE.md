@@ -4,7 +4,7 @@
 > 1. **Workflow B rerun wipes inputs — FIXED in S2** — `scripts/pipeline.py::process_one` resets `input_files=[]`/`outputs=[]` before a `prompt` rerun reads them.
 > 2. **Chunked citations restart per chunk — FIXED in S3** — the old `extract_chunk` renumbered from line 1 per chunk; it now calls `extract_intent.extract_lines` with real source and line labels. The detailed claim below is stale.
 > 3. **`data/records.json` written without a lock by the server — FIXED in S4** — `server.py::Handler.do_POST` (`/api/remove`) uses `write_text`, while `scripts/pipeline.py::record` uses `flock`.
-> 4. **Workflow A attachments invisible in the UI** — `D.register(owner=item.name)` hides them from `/api/documents`; only Workflow B has legacy bundle mapping.
+> 4. **Workflow A attachments invisible in the UI — FIXED** — owned documents now appear in `/api/item` files for both workflows; the banner note below is stale. `D.register(owner=item.name)` hides them from `/api/documents`; only Workflow B has legacy bundle mapping.
 > 5. **Inconsistent state vocabulary — partly fixed in S6** — dead `building`/`verifying`/`done`/`archived` values were pruned, but `STAGES` and `STATES`/`DONE_STATES` still coexist.
 > Also stale: the styling table below calls `style.scss` a compiled source. `style.scss` was deleted in S6; `style.css` is the only shipped stylesheet.
 
@@ -247,7 +247,7 @@ Old Workflow B runs stored uploads in `data/documents.json` as loose documents. 
 
 - `/api/library` sets `bundle=documents` and `input_files` from documents owned by the run.
 - `/api/documents` hides documents owned by any library item.
-- `/api/item` includes legacy docs as `inputs/<name>` entries with `docId`.
+- `/api/item` includes run-owned docs as `inputs/<name>` entries with `docId` (Workflow A and legacy B).
 - `bundles.find_duplicate` checks legacy documents when a run has no `input_files`.
 
 No user data is deleted by this mapping.
