@@ -15,7 +15,7 @@ text.
 
 Stdlib only. Key: $GROQ_API_KEY from the app's own .env (loaded by vslib).
 Usage: ingest.py URL [--library P] [--engine auto|captions|groq|groq-translate|local]
-                   [--instructions TXT] [--force] [--enum-only] [--attach FILE ...]
+                   [--instructions TXT] [--force] [--enum-only]
 Prints one JSON result on stdout.
 """
 import argparse
@@ -56,8 +56,6 @@ MAX_CHUNK_BYTES = 23 * 1024 * 1024
 MIN_GROQ_GAP = max(0.0, float(os.environ.get("V2S_GROQ_MIN_GAP", "3.5")))
 _GROQ_LOCK = threading.Lock()
 _LAST_GROQ = [0.0]
-ATTACH_MAX_FILES = 20
-ATTACH_MAX_BYTES = 50 * 1024 * 1024
 TRANS_CHUNK = 8000                          # upper character cap; token budget may split earlier
 TRANS_DIR = "translations"                 # per-item resume progress for long translations
 TRANS_GAP = max(0.0, float(os.environ.get("V2S_TRANSLATION_GAP", "1.0")))
@@ -577,28 +575,6 @@ def write_transcript(item, lines, meta, engine, lang, url, translated_from=None)
     V.atomic_write_text(item / "transcript.md", body)
 
 
-def attachment_markdown(path: Path, item: Path):
-    """Convert one uploaded file to Markdown via the local MarkItDown CLI.
-
-    Free, local, no daemon. Returns the converted path, or None when the CLI is
-    missing or the file cannot be read. Raw uploads are always kept as well.
-    """
-    exe = shutil.which("markitdown")
-    if not exe:
-        return None
-    out = item / "inputs" / (path.name + ".md")
-    try:
-        p = subprocess.run([exe, str(path), "-o", str(out)],
-                           capture_output=True, text=True, timeout=180)
-        if p.returncode == 0 and out.is_file() and out.stat().st_size > 0:
-            return out
-    except (OSError, subprocess.TimeoutExpired):
-        pass
-    if out.exists():
-        out.unlink()
-    return None
-
-
 def prune_stale_tmp(max_age_hours=6):
     """Delete orphaned vs-ingest-* working dirs left by interrupted runs.
 
@@ -616,7 +592,7 @@ def prune_stale_tmp(max_age_hours=6):
             pass
 
 
-def ingest_single(url, library, engine="auto", instructions="", force=False, attachments=(), meta=None,
+def ingest_single(url, library, engine="auto", instructions="", force=False, meta=None,
                   playlist_parent=None):
     library = Path(library)
     meta = meta or yt_meta(url)
@@ -637,24 +613,6 @@ def ingest_single(url, library, engine="auto", instructions="", force=False, att
     V.set_state(item, "ingesting", video_id=vid, title=meta.get("title"),
                 duration=meta.get("duration"), url=url, thumbnail=meta.get("thumbnail"),
                 **({"playlist_parent": playlist_parent} if playlist_parent else {}))
-    # attachments: raw copy + local Markdown conversion (Hermes can read the .md)
-    if attachments:
-        inputs = item / "inputs"
-        inputs.mkdir(exist_ok=True)
-        total = 0
-        manifest = []
-        for a in attachments[:ATTACH_MAX_FILES]:
-            p = Path(a).expanduser()
-            if not p.is_file():
-                raise IngestError(f"attachment not found: {a}")
-            total += p.stat().st_size
-            if total > ATTACH_MAX_BYTES:
-                raise IngestError("attachments exceed 50MB cap")
-            shutil.copy2(p, inputs / p.name)
-            converted = attachment_markdown(p, item)
-            manifest.append({"name": p.name, "bytes": p.stat().st_size,
-                             "converted": converted.name if converted else None})
-        V.atomic_json_write(inputs / "attachments.json", manifest)
     prune_stale_tmp()
     tmp = Path(tempfile.mkdtemp(prefix="vs-ingest-"))
     try:
@@ -796,7 +754,6 @@ def main():
     ap.add_argument("--instructions", default="")
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--enum-only", action="store_true")
-    ap.add_argument("--attach", nargs="*", default=[])
     args = ap.parse_args()
     if not V.valid_youtube_url(args.url):
         print(json.dumps({"ok": False, "reason": "invalid YouTube URL"}))
@@ -814,8 +771,7 @@ def main():
                 res = {"ok": True, "enum_only": True, "id": meta.get("id"), "title": meta.get("title")}
             else:
                 res = ingest_single(args.url, library, engine=args.engine,
-                                    instructions=args.instructions, force=args.force,
-                                    attachments=args.attach)
+                                    instructions=args.instructions, force=args.force)
     except IngestError as e:
         res = {"ok": False, "reason": e.reason, "retryable": e.retryable}
     except subprocess.TimeoutExpired as e:

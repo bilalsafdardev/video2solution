@@ -198,7 +198,7 @@ def process_one(url, instruction, workflow, engine, docs, use_pm, target,
             else:
                 progress("Checking captions and transcribing audio")
                 res = I.ingest_single(url, library, engine=engine, instructions=instruction,
-                                      force=force, attachments=(), meta=meta,
+                                      force=force, meta=meta,
                                       playlist_parent=playlist_parent)
                 if not res.get("ok"):
                     return res

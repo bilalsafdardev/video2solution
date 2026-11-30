@@ -425,11 +425,9 @@ class PromptRegressionTests(unittest.TestCase):
 
 
 class UploadLimitTests(unittest.TestCase):
-    def test_server_and_ingest_share_20_file_50_mib_limit(self):
+    def test_server_enforces_20_file_50_mib_limit(self):
         self.assertEqual(server.MAX_FILES, 20)
         self.assertEqual(server.MAX_BYTES, 50 * 1024 * 1024)
-        self.assertEqual(pipeline.I.ATTACH_MAX_FILES, 20)
-        self.assertEqual(pipeline.I.ATTACH_MAX_BYTES, 50 * 1024 * 1024)
 
 
     def test_request_enforces_file_bytes_separate_from_multipart_overhead(self):
