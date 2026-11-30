@@ -76,47 +76,20 @@ class StaticAssetTests(unittest.TestCase):
                      "/static/docs/Design%20Guide.md"):
             self.assertEqual(self.get(path)[0], 404, path)
 
-    def test_index_loads_the_vendored_build(self):
-        html = (ROOT / "index.html").read_text(encoding="utf-8")
-        self.assertIn("/static/vendor/react/react.production.min.js", html)
-        self.assertIn("/static/vendor/react/react-dom.production.min.js", html)
-        self.assertIn("/static/vendor/react/htm.js", html)
-        self.assertIn("/static/app.js", html)
-        self.assertIn('<meta name="theme-color" content="#450920">', html)
-        self.assertIn('<div id="app"></div>', html)
-        self.assertIn('/static/assets/md-it-favicon.svg', html)
+    def test_index_page_renders_the_app_shell(self):
+        status, _, body = self.get("/")
+        self.assertEqual(status, 200)
+        for marker in (b'name="theme-color"', b'<div id="app"></div>',
+                       b'/static/assets/md-it-favicon.svg'):
+            self.assertIn(marker, body)
 
-    def test_header_uses_supplied_logo(self):
-        source = (ROOT / "components" / "react-app.js").read_text(encoding="utf-8")
-        self.assertIn('/static/assets/md-it-logo.svg', source)
-        self.assertNotIn('<div className="brand">V2</div>', source)
-        self.assertIn('<h1 className="sr-only">video2solution</h1>', source)
 
-    def test_entire_frontend_is_mounted_under_one_react_root(self):
-        source = (ROOT / "components/react-app.js").read_text(encoding="utf-8")
-        entry = (ROOT / "app.js").read_text(encoding="utf-8")
-        self.assertIn("ReactDOM.createRoot(container)", source)
-        self.assertIn("mountReactApp(actions)", entry)
-        self.assertNotIn("mountLibrary", entry)
-        for component in ("LibraryApp", "Drawer", "Intake", "Reader", "Manual",
-                          "Trash", "ActionMenu", "ConfirmationDialog"):
-            self.assertIn("<${" + component, source)
 
-    def test_theme_uses_acetate_manual_tokens_and_surfaces(self):
-        css = (ROOT / "style.css").read_text(encoding="utf-8")
-        self.assertIn("color-scheme: dark", css)
-        self.assertIn("--color-board:#450920", css)
-        self.assertIn("--color-paper:#450920", css)
 
-    def test_react_library_scroll_container_fills_panel(self):
-        source = (ROOT / "components/react-library.js").read_text(encoding="utf-8")
-        css = (ROOT / "style.css").read_text(encoding="utf-8")
-        self.assertIn('className="library-content"', source)
-        self.assertIn(
-            ".library-content { display:flex; flex:1; flex-direction:column; min-height:0 }",
-            css,
-        )
 
 
 if __name__ == "__main__":
     unittest.main()
+
+
+

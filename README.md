@@ -97,6 +97,8 @@ ends in `-direct`.
 - Prompt generation is one local path (`scripts/document_builder.py`); the old
   prompt-master adapter and its `--use-prompt-master` flag were removed.
 - Full rules and verification: `docs/ARCHITECTURE.md` and `docs/IMPROVEMENT-PLAN.md`.
+- Browser smoke (dev-only): `tests/browser_smoke.py` runs four Playwright flows on a
+  spare port with a temp library and a stub builder; it needs a Playwright venv.
 - The frontend is **React 18, vendored** (no Node, no build step); the library updates live.
 - In-app manual: `docs/USER-MANUAL.md`, served at `/api/manual`. Hardening plan and decisions:
   `docs/IMPROVEMENT-PLAN.md`.
