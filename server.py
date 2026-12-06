@@ -267,8 +267,8 @@ def mark_cancelled(url):
     if not item:
         return
     st = V.load_status(item)
-    if st.get("state") in ("queued", "ingesting", "understanding"):
-        V.set_state(item, "failed", stage="cancelled", error="stopped by user", retryable=True)
+    if V.effective_state(st) in ("queued", "running"):
+        V.set_state(item, "cancelled", stage="cancelled", error="stopped by user", retryable=True)
 
 
 def publish(event, data):
@@ -726,7 +726,7 @@ class Handler(BaseHTTPRequestHandler):
             instruction = instruction_path.read_text(encoding="utf-8") if instruction_path.is_file() else ""
             return self.send_json(200, {"ok": True, "slug": slug, "files": item_files(item),
                                         "instruction": instruction,
-                                        "state": st.get("state"), "stage": st.get("stage"),
+                                        "state": V.effective_state(st), "stage": st.get("stage"),
                                         "workflow": st.get("workflow"), "url": st.get("url"),
                                         "prompt": st.get("prompt"), "error": st.get("error"),
                                         "warnings": st.get("warnings") or [],

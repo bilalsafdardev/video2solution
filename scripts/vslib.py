@@ -74,9 +74,48 @@ STAGE_LABELS = {
     "cancelled": "Stopped", "removed": "Removed",
 }
 
-# State machine (Blueprint.md §3.1)
-STATES = ["queued", "ingesting", "understanding", "blueprint-ready", "failed"]
-DONE_STATES = {"understanding", "blueprint-ready"}
+# Canonical run state, written as `state` (the approved S4 enum).
+STATES = ["queued", "running", "ready", "failed", "cancelled"]
+DONE_STATES = {"ready"}
+
+# Values from older status.json files. Read-only: every write is canonical.
+LEGACY_STATE_ALIASES = {
+    "ingesting": "running",
+    "understanding": "running",
+    "blueprint-ready": "ready",
+    "stopping": "cancelled",
+    "removed": "cancelled",
+}
+_STAGE_FOR_STATE = {
+    "queued": "queued", "ingesting": "transcribing", "understanding": "documents",
+    "blueprint-ready": "ready", "failed": "failed", "cancelled": "cancelled",
+    "removed": "removed", "running": "prompting", "ready": "ready",
+}
+_STATE_FOR_STAGE = {
+    "queued": "queued", "transcribing": "running", "documents": "running",
+    "prompting": "running", "ready": "ready", "failed": "failed",
+    "cancelled": "cancelled", "removed": "cancelled",
+}
+
+
+def canonical_state(value, default="queued"):
+    text = str(value or "").strip()
+    if text in STATES:
+        return text
+    return LEGACY_STATE_ALIASES.get(text, default)
+
+
+def effective_state(status):
+    """Canonical state for a status dict, including old files, without rewriting."""
+    st = status or {}
+    state = st.get("state")
+    if state and (state in STATES or state in LEGACY_STATE_ALIASES):
+        return canonical_state(state)
+    return _STATE_FOR_STAGE.get(st.get("stage"), "queued")
+
+
+def is_done(status):
+    return effective_state(status) in DONE_STATES
 
 
 def now_iso():
@@ -215,7 +254,7 @@ def update_status(item: Path, change):
         fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
         try:
             st = dict(change(load_status(item)))
-            st["state"] = st.get("state") or "queued"
+            st["state"] = canonical_state(st.get("state"))
             st["updated"] = now_iso()
             hist = st.get("history", [])
             hist.append({"state": st["state"], "at": st["updated"]})
@@ -227,7 +266,7 @@ def update_status(item: Path, change):
 
 
 def set_state(item: Path, state: str, **extra):
-    return update_status(item, lambda st: {**st, **extra, "state": state})
+    return update_status(item, lambda st: {**st, **extra, "state": canonical_state(state)})
 
 
 def find_by_video_id(library: Path, video_id: str):
@@ -302,13 +341,10 @@ def _row(item: Path, st: dict, parent) -> dict:
     pl = read_json(item / "playlist.json", {})
     children = pl.get("children", []) if isinstance(pl, dict) else []
     parent = parent or st.get("playlist_parent") or None
-    state = st.get("state", "queued")
+    state = effective_state(st)
     stage = st.get("stage")
     if not stage:
-        stage = {
-            "queued": "queued", "ingesting": "transcribing", "understanding": "documents",
-            "blueprint-ready": "ready", "failed": "failed",
-        }.get(state, "queued")
+        stage = _STAGE_FOR_STATE.get(st.get("state") or state, "queued")
     return {
         "slug": item.name,
         "path": str(item),
@@ -354,7 +390,7 @@ def rollup_playlist(parent: Path):
     for ch in pl.get("children", []):
         cdir = parent / ch["slug"]
         st = load_status(cdir)
-        state = st.get("state", "queued")
+        state = effective_state(st)
         ch["state"] = state
         counts[state] = counts.get(state, 0) + 1
         bp = "BLUEPRINT.md" if (cdir / "BLUEPRINT.md").exists() else "—"

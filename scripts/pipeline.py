@@ -162,7 +162,7 @@ def process_one(url, instruction, workflow, engine, docs, target,
         item = library / Path(slug).name
         if not item.is_dir():
             return {"ok": False, "error": "item not found"}
-        V.set_state(item, V.load_status(item).get("state", "queued"),
+        V.set_state(item, V.effective_state(V.load_status(item)),
                     output_type=output_type,
                     **({"playlist_parent": playlist_parent} if playlist_parent else {}))
         result = {"ok": True, "slug": item.name, "duplicate": False, "step": step}
@@ -172,11 +172,11 @@ def process_one(url, instruction, workflow, engine, docs, target,
         vid = meta.get("id")
         existing = V.find_by_video_id(library, vid) if vid else None
         if step in ("all", "transcribe"):
-            completed = bool(existing and V.load_status(existing).get("state") in V.DONE_STATES)
+            completed = bool(existing and V.is_done(V.load_status(existing)))
             duplicate = bool(completed and not force)
             if duplicate:
                 item = existing
-                V.set_state(item, V.load_status(item).get("state", "understanding"),
+                V.set_state(item, V.effective_state(V.load_status(item)),
                             stage="documents" if step == "all" else "transcribing",
                             workflow="A", duplicate="video-url", error=None,
                             output_type=output_type,
@@ -205,7 +205,7 @@ def process_one(url, instruction, workflow, engine, docs, target,
             if not existing:
                 return {"ok": False, "error": "no transcribed item found for this URL"}
             item = existing
-            V.set_state(item, V.load_status(item).get("state", "queued"),
+            V.set_state(item, V.effective_state(V.load_status(item)),
                         output_type=output_type,
                         **({"playlist_parent": playlist_parent} if playlist_parent else {}))
             result = {"ok": True, "slug": item.name, "duplicate": False, "step": step}
@@ -222,7 +222,7 @@ def process_one(url, instruction, workflow, engine, docs, target,
         item.mkdir(parents=True, exist_ok=True)
         if existing:
             # A rerun keeps the saved bundle, title, group and outputs until success.
-            V.set_state(item, prior.get("state", "queued"), stage="documents",
+            V.set_state(item, V.effective_state(prior), stage="documents",
                         workflow="B", duplicate=duplicate, error=None,
                         output_type=output_type,
                         **({"playlist_parent": playlist_parent} if playlist_parent else {}))
@@ -270,7 +270,7 @@ def process_one(url, instruction, workflow, engine, docs, target,
             reason = "; ".join(str(e.get("reason") or e.get("convert_status") or "unreadable")
                                for e in registered) or "no usable text in any upload"
             raise RuntimeError("no source file could be read: " + reason)
-        V.set_state(item, "understanding", stage="documents", workflow=workflow,
+        V.set_state(item, "running", stage="documents", workflow=workflow,
                     documents=entries, duplicate_docs=dup_docs,
                     duplicate=duplicate or bool(dup_docs), error=None,
                     warnings=warnings,
@@ -328,7 +328,7 @@ def process_one(url, instruction, workflow, engine, docs, target,
                 "input_files": V.load_status(item).get("input_files") or [],
                 "outputs": [pm["output_file"]],
             }
-        V.set_state(item, "blueprint-ready", stage="ready", workflow=workflow,
+        V.set_state(item, "ready", stage="ready", workflow=workflow,
                     group=group, **bundle_fields, **state_fields)
         result.update({"prompt": pm["prompt"], "prompt_engine": pm["engine"],
                        "output_file": pm["output_file"], "output_type": pm["output_type"],
@@ -370,7 +370,7 @@ def run(args):
                             duration=entry.get("duration"), url=video_url)
             children.append({"video_id": video_id, "title": entry.get("title"),
                              "url": video_url, "slug": child_slug,
-                             "state": V.load_status(child).get("state", "queued")})
+                             "state": V.effective_state(V.load_status(child))})
         V.atomic_json_write(parent / "playlist.json", {
             "id": pl.get("id"), "title": pl.get("title"), "url": args.url,
             "children": children, "created": now(),

@@ -600,9 +600,9 @@ def ingest_single(url, library, engine="auto", instructions="", force=False, met
     existing = V.find_by_video_id(library, vid)
     if existing and not force:
         st = V.load_status(existing)
-        if st.get("state") in V.DONE_STATES:
+        if V.is_done(st):
             return {"ok": True, "skipped": True, "slug": existing.name, "path": str(existing),
-                    "state": st["state"], "reason": "already ingested (idempotent)"}
+                    "state": V.effective_state(st), "reason": "already ingested (idempotent)"}
     slug = f"{V.slugify(meta.get('title') or vid)}-{vid}"
     item = existing or (library / slug)
     item.mkdir(parents=True, exist_ok=True)
@@ -610,7 +610,7 @@ def ingest_single(url, library, engine="auto", instructions="", force=False, met
               "created": V.now_iso()}
     V.atomic_json_write(item / "intake.json", intake)
     V.atomic_json_write(item / "meta.json", V.trim_meta(meta))
-    V.set_state(item, "ingesting", video_id=vid, title=meta.get("title"),
+    V.set_state(item, "running", stage="transcribing", video_id=vid, title=meta.get("title"),
                 duration=meta.get("duration"), url=url, thumbnail=meta.get("thumbnail"),
                 **({"playlist_parent": playlist_parent} if playlist_parent else {}))
     prune_stale_tmp()
@@ -682,11 +682,11 @@ def ingest_single(url, library, engine="auto", instructions="", force=False, met
                     "reason": reason}
         write_transcript(item, lines, meta, kind, lang, url, translated_from=translated_from)
         chars = sum(len(t) for _, t in lines)
-        V.set_state(item, "understanding", engine=kind, transcript_lang=lang,
+        V.set_state(item, "running", stage="documents", engine=kind, transcript_lang=lang,
                     transcript_translated_from=translated_from,
                     translation_error=trans_error,
                     transcript_chars=chars, error=None)
-        return {"ok": True, "slug": item.name, "path": str(item), "state": "understanding",
+        return {"ok": True, "slug": item.name, "path": str(item), "state": "running",
                 "engine": kind, "transcript_lang": lang,
                 "translated_from": translated_from, "translation_error": trans_error,
                 "chars": chars}
@@ -730,7 +730,7 @@ def ingest_playlist(url, library, engine="auto", instructions="", enum_only=Fals
     results = []
     for ch in children:
         st = V.load_status(parent / ch["slug"])
-        if st.get("state") in V.DONE_STATES and not force:
+        if V.is_done(st) and not force:
             results.append({"slug": ch["slug"], "skipped": True})
             continue
         try:
