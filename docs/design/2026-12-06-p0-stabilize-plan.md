@@ -34,14 +34,17 @@ fixed, one status vocabulary, and honest docs.
    rule-based builder; the code fails the run instead. Fix the comment. Update the
    `docs/ARCHITECTURE.md` banner item 5 once task 2 lands.
 
-4. **Close the S6 leftovers that are still open.** Verify each with a test or a
-   grep; fix only what is real:
-   - case-insensitive search (already fixed — verified in `react-library.js`)
-   - live polling stops after reconnect (node test passes)
-   - reader title double-escape
-   - `pipeline.CURRENT` shared across playlist threads
-   - Workflow A with no URL silently running the B branch
-   - `/api/jobs` returning null entries
+4. **Close the S6 leftovers that are still open.** Verified 2026-12-06 — all six are
+   already fixed, each covered by a passing test or a direct code check:
+   - case-insensitive search — `components/react-library.js:124` lowercases both sides
+   - reader title double-escape — `components/reader.js` no longer calls `esc()` on
+     the title; htm escapes interpolations
+   - live polling stops after reconnect — `tests/frontend-bugs.test.mjs` passes
+   - `pipeline.CURRENT` across playlist threads — `mark_active_items` cancels the
+     whole `items` list under a lock; `test_s6_regressions.py` passes
+   - Workflow A with no URL — rejected at `scripts/pipeline.py:212`, not B
+   - `/api/jobs` null entries — filtered by `if row` in `server.py:684`; test passes
+   No code change was needed for this task.
 
 ## Acceptance
 

@@ -5,7 +5,7 @@
 > 2. **Chunked citations restart per chunk — FIXED in S3** — the old `extract_chunk` renumbered from line 1 per chunk; it now calls `extract_intent.extract_lines` with real source and line labels. The detailed claim below is stale.
 > 3. **`data/records.json` written without a lock by the server — FIXED in S4** — `server.py::Handler.do_POST` (`/api/remove`) uses `write_text`, while `scripts/pipeline.py::record` uses `flock`.
 > 4. **Workflow A attachments invisible in the UI — FIXED** — owned documents now appear in `/api/item` files for both workflows; the banner note below is stale. `D.register(owner=item.name)` hides them from `/api/documents`; only Workflow B has legacy bundle mapping.
-> 5. **Inconsistent state vocabulary — partly fixed in S6** — dead `building`/`verifying`/`done`/`archived` values were pruned, but `STAGES` and `STATES`/`DONE_STATES` still coexist.
+> 5. **Inconsistent state vocabulary — FIXED in P0** — `state` is now the canonical enum `queued/running/ready/failed/cancelled`; `stage` is progress text from `STAGES`; old values are read-only aliases in `vslib.canonical_state` and are never written.
 > Also stale: the styling table below calls `style.scss` a compiled source. `style.scss` was deleted in S6; `style.css` is the only shipped stylesheet.
 
 Status: working architecture, prepared for external review  
