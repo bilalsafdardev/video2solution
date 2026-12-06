@@ -41,6 +41,9 @@ LIB = V.DEFAULT_LIBRARY
 TOKEN = secrets.token_urlsafe(32)
 PORT = int(os.environ.get("V2S_PORT", "8765"))
 MAX_JSON_BYTES = 1024 * 1024
+# Read and drop at most this much of a rejected body so the client can finish
+# sending and actually read our 413/415 instead of getting a broken pipe.
+MAX_DRAIN_BYTES = 2 * 1024 * 1024
 CSP = "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'"
 
 
@@ -510,6 +513,23 @@ class Handler(BaseHTTPRequestHandler):
                 except ValueError:
                     pass
 
+    def discard_body(self, length):
+        """Read and drop a rejected request body so the client sees the error.
+
+        Without this, answering 413/415 while the client is still writing makes
+        the client fail with a broken pipe and never read the status.
+        """
+        remaining = max(0, int(length or 0))
+        budget = MAX_DRAIN_BYTES
+        while remaining > 0 and budget > 0:
+            chunk = self.rfile.read(min(65536, remaining, budget))
+            if not chunk:
+                break
+            remaining -= len(chunk)
+            budget -= len(chunk)
+        if remaining > 0:
+            self.close_connection = True
+
     def body_json(self):
         ctype = str(self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
         if ctype != "application/json":
@@ -519,6 +539,7 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             raise RequestError(400, "invalid content length")
         if length > MAX_JSON_BYTES:
+            self.discard_body(length)
             raise RequestError(413, "JSON body exceeds 1 MiB")
         try:
             data = json.loads(self.rfile.read(length) or b"{}")

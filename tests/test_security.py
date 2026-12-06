@@ -73,9 +73,10 @@ class SecurityTests(unittest.TestCase):
         self.assertFalse(json.loads(payload)["ok"])
 
     def test_oversize_body_is_413(self):
-        status, _, _ = self.request("POST", "/api/groups", "x" * (1024 * 1024 + 1),
-                                    {"Content-Type": "application/json"})
+        status, _, payload = self.request("POST", "/api/groups", "x" * (1024 * 1024 + 1),
+                                          {"Content-Type": "application/json"})
         self.assertEqual(status, 413)
+        self.assertFalse(json.loads(payload)["ok"])
 
     def test_malformed_json_is_400_not_a_dropped_connection(self):
         status, _, payload = self.request("POST", "/api/groups", "{not json",
