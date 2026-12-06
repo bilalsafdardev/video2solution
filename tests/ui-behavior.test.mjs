@@ -55,16 +55,25 @@ const {Manual} = await import('../components/manual.js')
 const {Trash} = await import('../components/trash.js')
 
 try {
-  // Workflow B rows are grouped under Documents, not Videos.
+  // One flat list: a Workflow B run appears once, and kind is a filter.
   S.items = [baseItem({})]
   S.docs = []; S.groups = []; S.jobs = []
   S.category = 'all'; S.playlist = 'all'; S.filterStage = 'all'; S.filterType = 'all'
   S.hiddenVideos = new Set(); S.hiddenDocs = new Set(); S.hiddenPlaylists = new Set()
   S.badges = {stages: {}, states: {}}
   let out = rendered(LibraryApp({actions: {}}))
-  assert.match(out, /Documents Documents num 1/, 'B item appears under Documents')
-  assert.match(out, /Videos Videos num 0/, 'B item does not appear under Videos')
-  console.log('workflow B category: OK')
+  let articles = nodesOf(LibraryApp({actions: {}})).filter(n => n.type === 'article')
+  assert.equal(articles.length, 1, 'the run appears exactly once, not per section')
+  assert.match(out, /My files/, 'the row says it is a files run')
+  S.category = 'long'
+  out = rendered(LibraryApp({actions: {}}))
+  assert.match(out, /No runs match these filters/, 'videos kind excludes a files run')
+  S.category = 'documents'
+  out = rendered(LibraryApp({actions: {}}))
+  articles = nodesOf(LibraryApp({actions: {}})).filter(n => n.type === 'article')
+  assert.equal(articles.length, 1, 'documents kind includes the files run')
+  S.category = 'all'
+  console.log('flat list + kind filter: OK')
 
   // Bundle copy describes one bundle and one collective output.
   S.items = [baseItem({bundle: 'documents',
@@ -74,23 +83,26 @@ try {
   assert.match(out, /1 collective output/)
   console.log('bundle row copy: OK')
 
-  // The Documents section's add button opens the intake in workflow B.
-  let opened = null
-  const actions = {openDrawer: (name, options) => { opened = {name, options} }}
-  const addButtons = nodesOf(LibraryApp({actions}))
-    .filter(n => n.type === 'button' && n.props['aria-label'] === 'Add run to Documents')
-  assert.equal(addButtons.length, 1)
-  await addButtons[0].props.onClick()
-  assert.deepEqual(opened, {name: 'intake', options: {workflow: 'B'}})
-  console.log('section add workflow: OK')
+  // A playlist is one batch header over its child runs; the child is the run.
+  S.items = [baseItem({slug: 'p', title: 'My playlist', is_playlist: true, child_count: 1}),
+             baseItem({slug: 'p-1', title: 'Lesson one', parent: 'p', is_playlist: true})]
+  out = rendered(LibraryApp({actions: {}}))
+  assert.match(out, /My playlist/, 'the batch header shows')
+  assert.match(out, /Lesson one/, 'the child run shows')
+  assert.equal(nodesOf(LibraryApp({actions: {}})).filter(n => n.type === 'article').length, 1,
+    'only the child is a run row')
+  console.log('playlist batch: OK')
 
-  // Empty library and row labels use plain language.
+  // No per-section add buttons remain; the empty state explains how to start.
   S.items = []
-  assert.match(rendered(LibraryApp({actions: {}})), /Nothing here yet\./)
+  const emptyNodes = nodesOf(LibraryApp({actions: {}}))
+  assert.ok(!emptyNodes.some(n => n.props && String(n.props['aria-label'] || '').startsWith('Add run')),
+    'no per-section add buttons')
+  assert.match(rendered(LibraryApp({actions: {}})), /No runs yet/)
   S.items = [baseItem({}), baseItem({slug: 'demo-a', workflow: 'A'})]
-  assert.match(rendered(LibraryApp({actions: {}})), /Files only/)
+  assert.match(rendered(LibraryApp({actions: {}})), /My files/)
   assert.match(rendered(LibraryApp({actions: {}})), /Video link/)
-  console.log('plain library copy: OK')
+  console.log('empty state + plain library copy: OK')
 
   // Removed intake choices are absent from the rendered form.
   S.intakeWorkflow = 'A'
@@ -99,6 +111,8 @@ try {
   const intakeNodes = nodesOf(Intake({actions: {}}))
   assert.ok(!intakeNodes.some(n => n.props && n.props.id === 'deep'))
   assert.ok(intakeNodes.some(n => n.props && n.props.id === 'isPlaylist'))
+  assert.ok(intakeNodes.some(n => n.props && n.props.name === 'workflow' && n.props.value === 'A'))
+  assert.ok(intakeNodes.some(n => n.props && n.props.name === 'workflow' && n.props.value === 'B'))
   console.log('intake choices: OK')
 
   // Reader renders real download links and splits input files from output.

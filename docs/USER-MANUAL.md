@@ -54,15 +54,15 @@ Start it with `./start.sh` or `python3 server.py`, then open
 
 ## 3. Quick start
 
-1. Click **New run**.
-2. Choose **Video link** or **Files only** (see §4).
+1. Click **＋ New run** (in the header).
+2. Choose **Video link** or **My files** (see §4).
 3. Paste a **YouTube link** (Video link only).
 4. Write **What should we make?** — the result you want.
 5. Choose a **Result format**: Guide, Directive, Note, or Prompt.
 6. Pick **How to read the video** (Video link only).
 7. Optionally drop **files** (PDF, Word, Excel, slides, images, notes).
 8. Optionally tick **This link is a playlist** (§5).
-9. Click **Run workflow**.
+9. Click **Start run**.
 
 A duplicate check runs first; if it finds a possible duplicate you can **Redo
 anyway**.
@@ -73,16 +73,18 @@ Use **■ Stop** in the header to cancel at any stage.
 
 ## 4. Workflows
 
-| | Video link | Files only |
+The intake offers two sources; internally they are Workflow A and B.
+
+| | Video link (A) | My files (B) |
 |---|---|---|
 | Input | YouTube link (+ optional files) | Instruction + files only |
 | Steps | read video → documents → result | documents → result |
 | Use when | you have a video or playlist | you already have documents |
 
-Files only skips the video entirely, so no URL is required. All uploaded files
+My files skips the video entirely, so no URL is required. All uploaded files
 for one run are one input bundle. The generated result is one collective output.
-Both stay under a single run row in the Documents section; the input files are
-not listed as separate documents in the library.
+Both stay under a single run row; the input files are not listed as separate
+documents in the library.
 
 ---
 
@@ -90,8 +92,8 @@ not listed as separate documents in the library.
 
 | Field | Meaning |
 |---|---|
-| **Workflow** | A (video) or B (documents only) |
-| **YouTube URL** | Video or playlist link (required for A) |
+| **Source** | **Video link** (A) or **My files** (B) |
+| **YouTube URL** | Video or playlist link (required for Video link) |
 | **Instruction** | Required. What the output should do |
 | **Transcript engine** | `auto` (captions → Groq → offline), `captions only (free)`, `Groq`, `Groq → English`, `offline` |
 | **Deliverable** | Guide (numbered steps, prerequisites and verification), Directive (MUST/SHOULD policy), Note (source-referenced takeaways), or Prompt (System/User pair). Prompt is the default |
@@ -138,25 +140,28 @@ no other Hermes-specific transformation to apply.
 | `cancelled` | Stopped | You pressed Stop |
 | `removed` | Removed | Moved to `trash/` |
 
-The internal state machine is `queued → ingesting → understanding →
-blueprint-ready → building → verifying → done` (plus `archived`, `failed`).
+A run's `state` is `queued → running → ready` (plus `failed` and `cancelled`).
+While it runs, `stage` shows progress: `transcribing → documents → prompting`.
 
 ---
 
 ## 7. Library
 
-- **Filters:** All / Active / Ready / Failed, plus type, category (**Videos** /
-  **Shorts / Reels** / **Documents** / courses / playlists), and playlist.
-- **Search** filters by title.
+- **One list of runs.** Each row is one run: title, source type, state badge,
+  a short meta line, and a ⋯ menu. A playlist is a labelled batch; its videos
+  are the rows underneath.
+- **Filters:** a search box, **All / Active / Ready / Failed**, and one
+  **kind** selector (Videos, Shorts / Reels, Courses, Playlists, Documents).
+  Everything rarer — playlist filter, extra states, hidden items, badge legend,
+  groups — lives behind **Filters**.
+- The counts in the header and in **Runs** come from the same place as the list.
 - Click a row to open the **Reader** (selected deliverable / Transcript / Files).
   Every file has a **Download** link; **Download all (.zip)** saves the whole item
   or a whole document topic in one archive.
-- **Groups:** grouping is managed in the **Library**, not in **New run**.
-  Use the kind selector and **New topic group** to create a group, then
-  **Groups** to open the manager. Each group has **Rename** and **Delete**
-  actions; deleting a group keeps its items and documents in the library.
-  Items and documents with the same topic sit together, and the Document
-  Library shows one **Files** section per topic.
+- **Groups:** open **Filters → Groups**. Use the kind selector and
+  **New topic group** to create a group, then **Groups** to open the manager.
+  Each group has **Rename** and **Delete** actions; deleting a group keeps its
+  runs in the library. Items and documents with the same topic sit together.
 - **Custom names:** the ⋯ menu on a video, playlist, document or group has
   **Rename…**; the saved name is used everywhere in the library.
 - Per-item menu: select, rename, hide, group, **rerun steps**, **remove**.

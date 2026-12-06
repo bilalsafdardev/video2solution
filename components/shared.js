@@ -73,9 +73,25 @@ export function statusBadge(stage) {
   return `<span class="badge-status state-${statusKind(stage)}">${esc(stageLabel(stage))}</span>`
 }
 const RUNNING_STAGES = new Set(['transcribing', 'documents', 'prompting'])
+export const ACTIVE_STAGES = RUNNING_STAGES
 export function displayedStage(item) {
   const stage = item.stage || 'queued'
   return RUNNING_STAGES.has(stage) && !jobFor(item.slug) ? 'interrupted' : stage
+}
+
+// A run is one source + one instruction -> one deliverable. A playlist parent is
+// a batch label, not a run; its children are the runs.
+export function isLeafRun(item) {
+  if (!item || item.synthetic) return false
+  if (item.is_playlist && !item.parent && Number(item.child_count || 0) > 0) return false
+  return true
+}
+
+export function runSummary(items) {
+  const runs = (items || []).filter(isLeafRun)
+  const active = runs.filter(item =>
+    RUNNING_STAGES.has(item.stage || 'queued') && Boolean(jobFor(item.slug))).length
+  return {runs: runs.length, active}
 }
 export const GROUP_KINDS = ['documents', 'courses', 'playlists', 'shorts', 'videos']
 export const KIND_TO_CATEGORY = {

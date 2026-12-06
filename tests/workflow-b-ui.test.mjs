@@ -36,8 +36,8 @@ try {
   S.selectedFiles = []
   S.notice = ''
   const nodes = visit(Intake({actions: {}}))
-  const run = nodes.find(n => n.type === 'button' && textOf(n).includes('Run workflow'))
-  assert.ok(run, 'run button exists')
+  const run = nodes.find(n => n.type === 'button' && textOf(n).includes('Start run'))
+  assert.ok(run, 'start button exists')
   await run.props.onClick()
   assert.match(S.notice, /1 file\(s\)/, 'a URL-only duplicate counts as one file')
 } finally {

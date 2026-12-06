@@ -77,13 +77,13 @@ try:
             print("theme tokens: OK")
 
             # 1. Create a Files-only run with a stub builder.
-            page.locator('button[aria-label="Add run to Documents"]').click()
-            page.select_option("#workflow", "B")
+            page.get_by_role("button", name=/New run/).first.click()
+            page.locator('input[name="workflow"][value="B"]').check()
             page.fill("#instr", "Guide to setup")
             doc = TMP / "source-note.txt"
             doc.write_text("Setup note for the smoke run.\n", encoding="utf-8")
             page.locator("input[type=file]").set_input_files(str(doc))
-            page.get_by_role("button", name="Run workflow").click()
+            page.get_by_role("button", name="Start run").click()
             page.wait_for_selector("article[data-slug]", timeout=10000)
             close_intake = page.get_by_role("button", name="Close New run")
             if close_intake.count() and close_intake.is_visible():
@@ -106,7 +106,6 @@ try:
 
             # 4. Search with a capital G.
             page.locator(".reader-drawer .drawer-close").evaluate("el => el.click()")
-            page.locator("#moreFilters").evaluate("el => el.click()")
             page.locator("#search").fill("Guide")
             page.wait_for_timeout(300)
             assert page.locator("article[data-slug]").count() >= 1

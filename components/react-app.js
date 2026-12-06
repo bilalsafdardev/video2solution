@@ -1,5 +1,5 @@
 // The single React tree for the shell, library, drawers, live status and dialogs.
-import {S, subscribe} from './shared.js'
+import {S, subscribe, runSummary} from './shared.js'
 import {LibraryApp} from './react-library.js'
 import {Intake} from './intake.js'
 import {Reader} from './reader.js'
@@ -70,7 +70,7 @@ export function ReactApp({actions}) {
     }
   }, [S.drawer, actions])
 
-  const visibleVideos = S.items.filter(item => !item.synthetic).length
+  const summary = runSummary(S.items)
   const liveMessage = S.refreshError ? `Refresh failed: ${S.refreshError}` : S.liveStatus
   const stopVisible = S.jobs.length > 0 || Boolean(S.jobId)
   const stopCount = S.jobs.length || (S.jobId ? 1 : 0)
@@ -82,7 +82,7 @@ export function ReactApp({actions}) {
       <h1 className="sr-only">video2solution</h1>
       <div className="spacer"></div>
       <span className="pill counts" role="status" aria-live="polite">
-        ${visibleVideos} videos · ${S.docs.length} docs
+        ${summary.runs} ${summary.runs === 1 ? 'run' : 'runs'}${summary.active ? ` · ${summary.active} active` : ''}
       </span>
       ${S.runStatus && html`
         <span className=${`pill run-status job-${S.runStatus.state}`}

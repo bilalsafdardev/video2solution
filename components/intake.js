@@ -83,14 +83,18 @@ export function Intake({actions}) {
     <div className="panel-head"><h2>New run</h2></div>
     <div className="form-scroll">
       <fieldset className="form-group">
-        <legend>Start here</legend>
-        <div className="field">
-          <label htmlFor="workflow">Source</label>
-          <select id="workflow" value=${workflow} onChange=${e => setWorkflow(e.target.value)}>
-            <option value="A">Video link — we read the video first</option>
-            <option value="B">Files only — no video, just your files</option>
-          </select>
-          <span className="helper">Pick Video link for YouTube. Pick Files only for uploaded documents.</span>
+        <legend>What is your source?</legend>
+        <div className="source-choice" role="radiogroup" aria-label="Source type">
+          <label className=${workflow === 'A' ? 'choice on' : 'choice'}>
+            <input type="radio" name="workflow" value="A" checked=${workflow === 'A'}
+                   onChange=${() => setWorkflow('A')} />
+            <span><strong>Video link</strong><small>YouTube video or playlist</small></span>
+          </label>
+          <label className=${workflow === 'B' ? 'choice on' : 'choice'}>
+            <input type="radio" name="workflow" value="B" checked=${workflow === 'B'}
+                   onChange=${() => setWorkflow('B')} />
+            <span><strong>My files</strong><small>Documents, slides, notes</small></span>
+          </label>
         </div>
       </fieldset>
 
@@ -158,7 +162,7 @@ export function Intake({actions}) {
                onDrop=${e => { e.preventDefault(); e.currentTarget.classList.remove('hot'); addFiles([...e.dataTransfer.files]) }}>
             <strong>Drop files here</strong> or click to browse
           </div>
-          <input ref=${fileInput} type="file" multiple hidden
+          <input ref=${fileInput} type="file" multiple hidden aria-label="Choose files"
                  onChange=${e => { addFiles([...e.target.files]); e.target.value = '' }} />
           <div className="chips">
             ${S.selectedFiles.map((file, index) => html`
@@ -195,7 +199,7 @@ export function Intake({actions}) {
     <div className="action-bar">
       <button className="primary" type="button" disabled=${busy}
               aria-busy=${busy} onClick=${() => submit(false)}>
-        ${busy ? 'Checking…' : 'Run workflow'}
+        ${busy ? 'Checking…' : 'Start run'}
       </button>
       ${duplicate && html`
         <button className="btn small" type="button" disabled=${busy}

@@ -2,8 +2,8 @@
 // There is no build step: htm gives JSX-like syntax bound straight to
 // React.createElement, and React escapes every text child, so untrusted
 // titles/urls can never become markup.
-import { S, GROUP_KINDS, stageLabel, categoryOf, jobFor, statusKind, displayedStage,
-         subscribe, notify } from './shared.js'
+import { S, stageLabel, categoryOf, jobFor, statusKind, displayedStage, subscribe,
+         notify, runSummary, GROUP_KINDS } from './shared.js'
 import { playlistCount } from './library-count.js'
 
 // React and htm are loaded locally before this module is imported.
@@ -12,10 +12,12 @@ const html = (window.htm && window.React)
   ? window.htm.bind(window.React.createElement)
   : null
 
-const CATS = [['playlists','Playlists'],['courses','Courses'],
-              ['long','Videos'],['short','Shorts / Reels'],['documents','Documents']]
-const PRIMARY_STAGES = [['all','All'],['active','Active'],['ready','Ready'],['failed','Failed']]
-const ACTIVE_STAGES = ['transcribing','documents','prompting']
+// One taxonomy: kind is a filter, never page structure.
+const KINDS = [['all', 'All kinds'], ['long', 'Videos'], ['short', 'Shorts / Reels'],
+               ['courses', 'Courses'], ['playlists', 'Playlists'], ['documents', 'Documents']]
+const PRIMARY_STAGES = [['all', 'All'], ['active', 'Active'], ['ready', 'Ready'],
+                        ['failed', 'Failed']]
+const ACTIVE_STAGES = ['transcribing', 'documents', 'prompting']
 
 function useStore() {
   const [, force] = useState(0)
@@ -33,7 +35,7 @@ function extrasFor(i) {
     out.push(`${i.input_files?.length || 0} inputs in 1 bundle`)
     out.push('1 collective output')
   } else if (i.workflow) {
-    out.push(i.workflow === 'B' ? 'Files only' : 'Video link')
+    out.push(i.workflow === 'B' ? 'My files' : 'Video link')
   }
   if (i.track) out.push(i.track)
   if (i.engine) out.push(i.engine)
@@ -43,15 +45,13 @@ function extrasFor(i) {
   return out
 }
 
-function courseKey(i) {
-  if (i.parent) return i.parent
-  const t = String(i.title || i.slug || '')
-  return t.split(/[|#:]/)[0].trim().slice(0, 52) || i.slug
+function isCollapsed(key) {
+  return S.collapsed.has(key)
 }
 
-function isCollapsed(key) {
-  if (key.startsWith('pl:') || key.startsWith('course:')) return !S.expanded.has(key)
-  return S.collapsed.has(key)
+function toggleGroup(key) {
+  isCollapsed(key) ? S.collapsed.delete(key) : S.collapsed.add(key)
+  notify()
 }
 
 function stageMatches(item, filter) {
@@ -62,15 +62,6 @@ function stageMatches(item, filter) {
   if (filter === 'ready') return st === 'ready'
   if (filter === 'failed') return st === 'failed' || st === 'cancelled'
   return st === filter
-}
-
-function toggleGroup(key) {
-  if (key.startsWith('pl:') || key.startsWith('course:')) {
-    isCollapsed(key) ? S.expanded.add(key) : S.expanded.delete(key)
-  } else {
-    isCollapsed(key) ? S.collapsed.delete(key) : S.collapsed.add(key)
-  }
-  notify()
 }
 
 function RowItem({ item, actions }) {
@@ -87,7 +78,7 @@ function RowItem({ item, actions }) {
           <span className="t" title=${item.title || item.slug}>${item.title || item.slug}</span>
         </button>
         <div className="acts">
-          <button className="menu-btn" type="button" aria-label="Video actions"
+          <button className="menu-btn" type="button" aria-label="Run actions"
                   onClick=${e => actions.openMenu(e, {kind:'item', item})}>
             <span aria-hidden="true">⋯</span>
           </button>
@@ -112,34 +103,70 @@ function RowItem({ item, actions }) {
     </article>`
 }
 
+// A playlist is a batch label over child runs, not a run of its own.
+function BatchItem({ parent, children, actions }) {
+  const key = 'pl:' + parent.slug
+  const open = !isCollapsed(key)
+  return html`
+    <section className="batch" data-batch=${parent.slug}>
+      <div className="batch-head">
+        <button className="batch-toggle" type="button" aria-expanded=${open}
+                onClick=${() => toggleGroup(key)}>
+          <span className="chevron" aria-hidden="true">${open ? '▾' : '▸'}</span>
+          <span className="batch-title" title=${parent.title || parent.slug}>${parent.title || parent.slug}</span>
+        </button>
+        <span className="tag">playlist</span>
+        <span className="num" aria-label=${`${children.length} videos`}>${children.length}</span>
+        <button className="menu-btn" type="button" aria-label="Playlist actions"
+                onClick=${e => actions.openMenu(e, {kind:'playlist',
+                playlist:parent.slug, title:parent.title || parent.slug})}>
+          <span aria-hidden="true">⋯</span>
+        </button>
+      </div>
+      ${open && html`
+        <div className="batch-body">
+          ${children.length
+            ? children.map(r => html`<${RowItem} key=${r.slug} item=${r} actions=${actions} />`)
+            : html`<div className="empty-hint">No videos in this playlist match the filters.</div>`}
+        </div>`}
+    </section>`
+}
+
 function LibraryApp({ actions }) {
   useStore()
   const rootRef = useRef(null)
 
-  const shown = S.items.filter(i => {
-    if (S.hiddenVideos.has(i.slug)) return false
-    if (S.category !== 'all' && categoryOf(i) !== S.category) return false
-    if (S.playlist !== 'all' && i.parent !== S.playlist && i.slug !== S.playlist) return false
-    if (!stageMatches(i, S.filterStage)) return false
-    if (S.query && !JSON.stringify(i).toLowerCase().includes(S.query.toLowerCase())) return false
+  const matches = item => {
+    if (S.hiddenVideos.has(item.slug)) return false
+    if (S.category !== 'all' && categoryOf(item) !== S.category) return false
+    if (S.playlist !== 'all' && item.parent !== S.playlist && item.slug !== S.playlist) return false
+    if (!stageMatches(item, S.filterStage)) return false
+    if (S.query && !JSON.stringify(item).toLowerCase().includes(S.query.toLowerCase())) return false
     return true
+  }
+
+  const shown = S.items.filter(matches)
+  const leaves = shown.filter(item => !item.parent)
+  const childrenBy = {}
+  shown.filter(item => item.parent).forEach(child => {
+    (childrenBy[child.parent] = childrenBy[child.parent] || []).push(child)
   })
-  const groups = Object.fromEntries(CATS.map(c => [c[0], []]))
-  shown.forEach(i => groups[categoryOf(i)].push(i))
-  const libCount = shown.filter(i => !i.synthetic).length
-  const docs = S.docs.filter(d => !S.hiddenDocs.has(d.id))
-  const docTypes = [...new Set(docs.map(d => d.type))]
-  const docRows = docs.filter(d => S.filterType === 'all' || d.type === S.filterType)
+  const visible = runSummary(shown)
   const playlists = S.items.filter(i => i.is_playlist && !i.parent).map(i => i.slug)
+  const playlistTotal = playlistCount(S.items)
   const extraStages = Object.keys(S.badges.stages || {})
     .filter(v => !ACTIVE_STAGES.includes(v) && !['ready','failed','cancelled'].includes(v))
   if (S.items.some(i => displayedStage(i) === 'interrupted')) extraStages.push('interrupted')
-  const parents = groups.playlists.filter(r => r.is_playlist && !r.parent)
-  const loose = groups.playlists.filter(r => !r.is_playlist && !r.parent)
-  const courseKeys = [...new Set(groups.courses.map(courseKey))]
-  const courseGroups = Object.fromEntries(
-    courseKeys.map(k => [k, groups.courses.filter(r => courseKey(r) === k)]))
-  const childrenOf = slug => groups.playlists.filter(r => r.parent === slug)
+
+  // Legacy documents whose run is gone are surfaced, never hidden.
+  const owners = new Set(S.items.map(i => i.slug))
+  const orphanDocs = (S.docs || []).filter(doc => {
+    if (S.hiddenDocs.has(doc.id) || owners.has(doc.owner)) return false
+    if (S.category !== 'all' && S.category !== 'documents') return false
+    if (S.filterStage !== 'all' && S.filterStage !== 'ready') return false
+    if (S.query && !JSON.stringify(doc).toLowerCase().includes(S.query.toLowerCase())) return false
+    return true
+  })
 
   useEffect(() => {
     if (!S.moreOpen) return
@@ -157,68 +184,77 @@ function LibraryApp({ actions }) {
   }, [S.moreOpen])
 
   const setStage = v => { S.filterStage = v; notify() }
-  const setType = v => { S.filterType = v; notify() }
+  const clearFilters = () => {
+    S.query = ''
+    S.filterStage = 'all'
+    S.category = 'all'
+    S.playlist = 'all'
+    notify()
+  }
+  const hasFilters = Boolean(S.query) || S.filterStage !== 'all' || S.category !== 'all' || S.playlist !== 'all'
+  const nothingAtAll = !S.items.some(i => !i.synthetic) && !orphanDocs.length
 
   return html`
     <div ref=${rootRef} className="library-content">
     <div className="panel-head">
-      <h2>Library <span className="count-pill" id="libCount" role="status" aria-live="polite">${libCount}</span></h2>
-      <div style=${{display:'flex', gap:'6px'}}>
-        <button className="btn small" id="badgeHelp" type="button" aria-label="Badge legend"
-                onClick=${e => actions.openMenu(e, {kind:'badge'})}>Badge legend</button>
-        <button className="btn small" id="showHidden" type="button" onClick=${() => actions.showHidden()}>Show hidden</button>
-        <select id="newGroupKind" aria-label="New group appears under" value=${S.newGroupKind}
-                onChange=${e => { S.newGroupKind = e.target.value; notify() }}>
-          ${GROUP_KINDS.map(kind => html`<option key=${kind} value=${kind}>${kind === 'shorts' ? 'Shorts / Reels' : kind[0].toUpperCase() + kind.slice(1)}</option>`)}
-        </select>
-        <button className="btn small" type="button" id="newGroup"
-                onClick=${() => actions.newGroup(S.newGroupKind)}>New topic group</button>
-        <button className="btn small" type="button" id="manageGroups"
-                aria-expanded=${S.groupsOpen} aria-controls="groupManager"
-                onClick=${() => { S.groupsOpen = !S.groupsOpen; notify() }}>Groups</button>
+      <h2>Runs <span className="count-pill" id="libCount" role="status" aria-live="polite">${visible.runs}</span></h2>
+      <div className="head-actions">
+        <button className="btn small" id="moreFilters" type="button" aria-expanded=${S.moreOpen}
+                aria-controls="morePanel" onClick=${() => { S.moreOpen = !S.moreOpen; notify() }}>
+          Filters${hasFilters ? ' •' : ''}
+        </button>
       </div>
     </div>
-    <div className="filter-bar">
-      <div className="seg-group" id="stageFilters" role="group" aria-label="Filter by stage">
+    <div className="filter-bar" role="search" aria-label="Filter runs">
+      <input id="search" type="search" placeholder="Search runs…" aria-label="Search runs"
+             value=${S.query} onChange=${e => { S.query = e.target.value; notify() }} />
+      <div className="seg-group" role="group" aria-label="Filter by state">
         ${PRIMARY_STAGES.map(f => html`
           <button key=${f[0]} type="button" className=${cx('seg', S.filterStage === f[0] && 'on')}
                   data-stage=${f[0]} aria-pressed=${S.filterStage === f[0]}
                   onClick=${() => setStage(f[0])}>${f[1]}</button>`)}
       </div>
-      <button className="btn small" id="moreFilters" type="button" aria-expanded=${S.moreOpen}
-              aria-controls="morePanel" onClick=${() => { S.moreOpen = !S.moreOpen; notify() }}>More filters</button>
+      <select id="kindFilter" aria-label="Filter by kind" value=${S.category}
+              onChange=${e => { S.category = e.target.value; notify() }}>
+        ${KINDS.map(k => html`<option key=${k[0]} value=${k[0]}>${k[1]}${k[0] === 'playlists' && playlistTotal ? ` (${playlistTotal})` : ''}</option>`)}
+      </select>
     </div>
     <div className=${cx('more-panel', !S.moreOpen && 'hidden')} id="morePanel">
-      <input id="search" type="search" placeholder="Filter title, state, engine…" aria-label="Filter library"
-             value=${S.query} onChange=${e => { S.query = e.target.value; notify() }} />
       <div className="more-row">
-        <select id="catFilter" aria-label="Category filter" value=${S.category}
-                onChange=${e => { S.category = e.target.value; notify() }}>
-          <option value="all">All categories</option>
-          <option value="playlists">Playlists</option>
-          <option value="courses">Courses</option>
-          <option value="long">Videos</option>
-          <option value="short">Shorts / Reels</option>
-          <option value="documents">Documents</option>
-        </select>
         <select id="playlistFilter" aria-label="Playlist filter" value=${S.playlist}
                 onChange=${e => { S.playlist = e.target.value; notify() }}>
           <option value="all">All playlists</option>
           ${playlists.map(p => html`<option key=${p} value=${p}>${p}</option>`)}
         </select>
+        <button className="btn small" id="showHidden" type="button"
+                onClick=${() => actions.showHidden()}>Show hidden</button>
+        <button className="btn small" id="badgeHelp" type="button" aria-label="Badge legend"
+                onClick=${e => actions.openMenu(e, {kind:'badge'})}>Badge legend</button>
+        <button className="btn small" type="button" id="manageGroups"
+                aria-expanded=${S.groupsOpen} aria-controls="groupManager"
+                onClick=${() => { S.groupsOpen = !S.groupsOpen; notify() }}>Groups</button>
       </div>
-      <div className="more-stages" id="moreStages" role="group" aria-label="More stage filters">
-        ${[...new Set(extraStages)].map(v => html`
-          <button key=${v} type="button" className=${cx('badge', S.filterStage === v && 'on')}
-                  data-stage=${v} aria-pressed=${S.filterStage === v}
-                  onClick=${() => setStage(v)}>${stageLabel(v)}</button>`)}
+      <div className="more-row">
+        <select id="newGroupKind" aria-label="New groups go under" value=${S.newGroupKind}
+                onChange=${e => { S.newGroupKind = e.target.value; notify() }}>
+          ${GROUP_KINDS.map(kind => html`<option key=${kind} value=${kind}>${kind === 'shorts' ? 'Shorts / Reels' : kind[0].toUpperCase() + kind.slice(1)}</option>`)}
+        </select>
+        <button className="btn small" type="button" id="newGroup"
+                onClick=${() => actions.newGroup(S.newGroupKind)}>New topic group</button>
       </div>
+      ${[...new Set(extraStages)].length ? html`
+        <div className="more-stages" id="moreStages" role="group" aria-label="More state filters">
+          ${[...new Set(extraStages)].map(v => html`
+            <button key=${v} type="button" className=${cx('badge', S.filterStage === v && 'on')}
+                    data-stage=${v} aria-pressed=${S.filterStage === v}
+                    onClick=${() => setStage(v)}>${stageLabel(v)}</button>`)}
+        </div>` : ''}
     </div>
     ${S.groupsOpen && html`
       <section className="group-manager" id="groupManager" aria-label="Topic groups">
         <div className="group-manager-head">
           <h3>Topic groups</h3>
-          <span className="helper">Manage groups here. Removing a group keeps its items in the library.</span>
+          <span className="helper">Removing a group keeps its runs in the library.</span>
         </div>
         <div className="group-manager-list">
           ${S.groups.length ? S.groups.map(group => html`
@@ -235,105 +271,32 @@ function LibraryApp({ actions }) {
         </div>
       </section>`}
     <div className="scroll" id="list">
-      ${CATS.map(c => html`
-        <div key=${c[0]} className=${cx('group', !groups[c[0]].length && 'is-empty')}>
-          <div className="disclosure-row">
-            <button className="disclosure" type="button" data-group=${'cat:' + c[0]}
-                    aria-expanded=${!isCollapsed('cat:' + c[0])}
-                    onClick=${() => toggleGroup('cat:' + c[0])}>
-              <span className="chevron" aria-hidden="true">${isCollapsed('cat:' + c[0]) ? '▸' : '▾'}</span>
-              <span className="disclosure-title" title=${c[1]}>${c[1]}</span>
-              <span className="num">${c[0] === 'playlists'
-                ? playlistCount(groups[c[0]])
-                : c[0] === 'documents'
-                  ? groups.documents.length + docRows.length
-                  : groups[c[0]].length}</span>
-            </button>
-            <button className="btn small section-add" type="button"
-                    aria-label=${`Add run to ${c[1]}`} title=${`Add a run to ${c[1]}`}
-                    onClick=${() => actions.openDrawer('intake', {
-                      workflow: c[0] === 'documents' ? 'B' : 'A'
-                    })}>Add run</button>
-          </div>
-          <div className=${cx('group-body', isCollapsed('cat:' + c[0]) && 'hidden')}>
-            ${c[0] === 'playlists' && html`
-              <${Fragment}>
-                ${parents.map(p => html`
-                  <div key=${'pl:' + p.slug} className="subgroup">
-                    <div className="disclosure-row">
-                      <button className="disclosure" type="button" data-group=${'pl:' + p.slug}
-                              aria-expanded=${!isCollapsed('pl:' + p.slug)}
-                              onClick=${() => toggleGroup('pl:' + p.slug)}>
-                        <span className="chevron" aria-hidden="true">${isCollapsed('pl:' + p.slug) ? '▸' : '▾'}</span>
-                        <span className="disclosure-title" title=${p.title || p.slug}>${p.title || p.slug}</span>
-                        <span className="num">${childrenOf(p.slug).length}</span>
-                      </button>
-                      <button className="btn small menu-btn" type="button" data-menu=${p.slug}
-                              aria-label="Playlist actions"
-                              onClick=${e => actions.openMenu(e, {kind:'playlist',
-                              playlist:p.slug, title:p.title || p.slug})}>
-                        <span aria-hidden="true">⋯</span>
-                      </button>
-                    </div>
-                    <div className=${cx('subgroup-body', isCollapsed('pl:' + p.slug) && 'hidden')}>
-                      ${childrenOf(p.slug).map(r => html`<${RowItem} key=${r.slug} item=${r} actions=${actions} />`)}
-                    </div>
-                  </div>`)}
-                ${loose.map(r => html`<${RowItem} key=${r.slug} item=${r} actions=${actions} />`)}
-                ${!groups.playlists.length && html`
-                  <div className="empty-hint">Nothing here yet.</div>`}
-              <//>`}
-            ${c[0] === 'courses' && html`
-              <${Fragment}>
-                ${courseKeys.map(k => html`
-                  <div key=${'course:' + k} className="subgroup">
-                    <div className="disclosure-row">
-                      <button className="disclosure" type="button" data-group=${'course:' + k}
-                              aria-expanded=${!isCollapsed('course:' + k)}
-                              onClick=${() => toggleGroup('course:' + k)}>
-                        <span className="chevron" aria-hidden="true">${isCollapsed('course:' + k) ? '▸' : '▾'}</span>
-                        <span className="disclosure-title" title=${k}>${k}</span>
-                        <span className="num">${courseGroups[k].length}</span>
-                      </button>
-                    </div>
-                    <div className=${cx('subgroup-body', isCollapsed('course:' + k) && 'hidden')}>
-                      ${courseGroups[k].map(r => html`<${RowItem} key=${r.slug} item=${r} actions=${actions} />`)}
-                    </div>
-                  </div>`)}
-                ${!groups.courses.length && html`
-                  <div className="empty-hint">Nothing here yet.</div>`}
-              <//>`}
-            ${c[0] !== 'playlists' && c[0] !== 'courses' && html`
-              <${Fragment}>
-                ${c[0] === 'documents' && html`
-                  <${Fragment}>
-                    <div className="filters">
-                      ${docTypes.map(t => html`
-                        <button key=${t} type="button" className=${cx('badge', S.filterType === t && 'on')}
-                                data-doctype=${t} aria-pressed=${S.filterType === t}
-                                onClick=${() => setType(t)}>${t}</button>`)}
-                      <button type="button" className=${cx('badge', S.filterType === 'all' && 'on')}
-                              data-doctype="all" aria-pressed=${S.filterType === 'all'}
-                              onClick=${() => setType('all')}>All types</button>
-                    </div>
-                    ${docRows.map(d => html`
-                      <div key=${d.id} className="docline">
-                        <button type="button" className="docrow" data-doc=${d.id}
-                                onClick=${() => actions.selectDoc(d.id)}>
-                          <span>${d.name}</span><span className="tag">${d.type}</span>
-                        </button>
-                        <button className="btn small menu-btn" type="button" aria-label="Document actions"
-                                onClick=${e => actions.openMenu(e, {kind:'document', doc:d})}>
-                          <span aria-hidden="true">⋯</span>
-                        </button>
-                      </div>`)}
-                  <//>`}
-                ${groups[c[0]].map(r => html`<${RowItem} key=${r.slug} item=${r} actions=${actions} />`)}
-                ${!groups[c[0]].length && !(c[0] === 'documents' && docRows.length) && html`
-                  <div className="empty-hint">Nothing here yet.</div>`}
-              <//>`}
-          </div>
-        </div>`)}
+      ${leaves.map(item => item.is_playlist
+        ? html`<${BatchItem} key=${'pl:' + item.slug} parent=${item}
+                children=${childrenBy[item.slug] || []} actions=${actions} />`
+        : html`<${RowItem} key=${item.slug} item=${item} actions=${actions} />`)}
+      ${orphanDocs.length ? html`
+        <section className="orphan-files" aria-label="Unattached files">
+          <div className="empty-hint">Unattached files (their run is gone)</div>
+          ${orphanDocs.map(doc => html`
+            <div key=${doc.id} className="docline">
+              <button type="button" className="docrow" data-doc=${doc.id}
+                      onClick=${() => actions.selectDoc(doc.id)}>
+                <span>${doc.name}</span><span className="tag">${doc.type}</span>
+              </button>
+              <button className="btn small menu-btn" type="button" aria-label="File actions"
+                      onClick=${e => actions.openMenu(e, {kind:'document', doc})}>
+                <span aria-hidden="true">⋯</span>
+              </button>
+            </div>`)}
+        </section>` : ''}
+      ${!leaves.length && !orphanDocs.length && html`
+        <div className="empty-state empty-runs">
+          ${nothingAtAll
+            ? html`<b>No runs yet.</b> Start one with <b>＋ New run</b>.`
+            : html`<b>No runs match these filters.</b>
+                   <button className="btn small" type="button" onClick=${clearFilters}>Clear filters</button>`}
+        </div>`}
     </div>
     </div>`
 }

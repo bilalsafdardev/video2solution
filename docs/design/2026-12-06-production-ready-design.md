@@ -176,6 +176,15 @@ Acceptance:
 - `impeccable` review on fresh screenshots at three widths, issues triaged;
 - existing tests plus new behavior tests for counts, filter, and empty state.
 
+**P1 implementation notes (2026-12-06).** Landed: one flat run list; kind as a
+single filter; search, state chips and kind in one bar; rare controls moved into
+**Filters**; header and list counts from `runSummary`; two source choices in the
+intake; playlist batches expanded by default; labeled file input; 44px mobile
+targets. Audited in headless Chromium at 1440/1024/768/390: no horizontal
+overflow, 7 controls above the list, no console errors. The `v2` version chip is
+**deferred to P2**, because it needs the per-run identity P2 adds; until then
+nothing is overwritten that a version chip would point at.
+
 ## 10. P2 — Unify storage (after P0/P1)
 
 Start from `hardening/S4`; do not rebuild.
