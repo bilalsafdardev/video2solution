@@ -6,11 +6,13 @@ run folder; they are not registered as separate documents in the shared
 document library. Duplicate detection reads the hashes stored on the bundle.
 """
 import hashlib
+import os
 import re
 import shutil
 from pathlib import Path
 
 import documents as D      # noqa: E402  # conversion only, never registration
+import readstore as RS     # noqa: E402  # store-mode hash lookup
 import vslib as V          # noqa: E402
 
 INPUT_DIR = "inputs"
@@ -86,20 +88,27 @@ def store(item, files):
 
 
 def find_duplicate(library, hashes):
-    """Return the run bundle that already owns any uploaded hash."""
+    """Return the run bundle that already owns any uploaded hash.
+
+    In store mode the legacy document registry is retired, so the hashes come
+    from the DB file rows; in legacy mode they come from documents.json.
+    """
     wanted = {str(h) for h in (hashes or []) if str(h)}
     if not wanted:
         return None
+    store_mode = RS.enabled()
     for row in V.list_items(Path(library)):
         path = Path(row.get("path") or "")
         if not path.is_dir():
             continue
         state = V.load_status(path)
         files = state.get("input_files") or []
-        if not files and state.get("workflow") == "B":
+        if not files and state.get("workflow") == "B" and not store_mode:
             files = [{"name": d.get("name"), "sha256": d.get("sha256")}
                      for d in D.list_documents()
                      if d.get("owner") == row.get("slug")]
+        if not files and store_mode:
+            files = RS.input_hashes(row.get("slug"))
         hits = [f for f in files if str(f.get("sha256") or "") in wanted]
         if hits:
             return {"slug": row.get("slug"), "title": row.get("title"),

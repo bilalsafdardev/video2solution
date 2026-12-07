@@ -138,6 +138,15 @@ def save_records(data, path=None):
 
 def record(slug, records=None, **fields):
     """Append/update one run record under both a thread lock and flock."""
+    if os.environ.get("V2S_STORE", "").strip().lower() == "sqlite":
+        # In SQLite mode the run row is the record; keep legacy meta for audit only.
+        import store
+        s = store.Store(store.DB_PATH)
+        try:
+            s.set_meta("record:" + str(slug), json.dumps(fields, sort_keys=True))
+        finally:
+            s.close()
+        return {"slug": slug, **fields}
     path = Path(records or RECORDS)
     lock_path = path.with_name(".records.lock")
     lock_path.parent.mkdir(parents=True, exist_ok=True)
@@ -260,6 +269,12 @@ def update_status(item: Path, change):
             hist.append({"state": st["state"], "at": st["updated"]})
             st["history"] = hist[-50:]
             atomic_json_write(item / "status.json", st)
+            # Write-through: status.json is the crash-recovery mirror; SQLite is
+            # authoritative once V2S_STORE=sqlite. A sync failure propagates on
+            # purpose: a silent stale DB would show the wrong state.
+            if os.environ.get("V2S_STORE", "").strip().lower() == "sqlite":
+                import store_write
+                store_write.sync_run(item, st)
             return st
         finally:
             fcntl.flock(handle.fileno(), fcntl.LOCK_UN)

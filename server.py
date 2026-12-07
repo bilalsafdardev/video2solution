@@ -36,6 +36,7 @@ import documents as D  # noqa: E402
 import groups as G     # noqa: E402
 import trash as T      # noqa: E402  # type: ignore
 import bundles as U    # noqa: E402  # type: ignore
+import readstore as RS  # noqa: E402  # type: ignore
 
 LIB = V.DEFAULT_LIBRARY
 TOKEN = secrets.token_urlsafe(32)
@@ -602,7 +603,7 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
             return
         if u.path == "/api/library":
-            rows = V.list_items(LIB)
+            rows = RS.library_rows(LIB, RS.db_path()) if RS.enabled() else V.list_items(LIB)
             legacy = D.list_documents()
             for row in rows:
                 if row.get("workflow") != "B" or row.get("input_files"):
@@ -614,9 +615,12 @@ class Handler(BaseHTTPRequestHandler):
                     row["input_files"] = files
             return self.send_json(200, {"ok": True, "items": rows, "count": len(rows)})
         if u.path == "/api/documents":
-            owners = {str(r.get("slug") or "") for r in V.list_items(LIB)}
-            docs = [d for d in D.list_documents()
-                    if not d.get("owner") or d.get("owner") not in owners]
+            if RS.enabled():
+                docs = RS.documents_rows(LIB, APP / "data", RS.db_path())
+            else:
+                owners = {str(r.get("slug") or "") for r in V.list_items(LIB)}
+                docs = [d for d in D.list_documents()
+                        if not d.get("owner") or d.get("owner") not in owners]
             return self.send_json(200, {"ok": True, "documents": docs})
         if u.path == "/api/groups":
             return self.send_json(200, {"ok": True, "groups": G.list_groups()})
@@ -724,6 +728,8 @@ class Handler(BaseHTTPRequestHandler):
             st = V.load_status(item)
             instruction_path = item / "instruction.txt"
             instruction = instruction_path.read_text(encoding="utf-8") if instruction_path.is_file() else ""
+            if RS.enabled():
+                return self.send_json(200, RS.item_info(LIB, APP / "data", RS.db_path(), slug))
             return self.send_json(200, {"ok": True, "slug": slug, "files": item_files(item),
                                         "instruction": instruction,
                                         "state": V.effective_state(st), "stage": st.get("stage"),
@@ -734,11 +740,26 @@ class Handler(BaseHTTPRequestHandler):
                                         "output_file": st.get("output_file", "PROMPT.md"),
                                         "duplicate": st.get("duplicate"), "retryable": st.get("retryable", False)})
         if u.path in ("/api/transcript", "/api/output"):
+            run_id = q.get("run", [""])[0] if u.path == "/api/output" else ""
+            if run_id and RS.enabled() and slug:
+                text = RS.version_output_text(LIB, RS.db_path(), slug, run_id)
+                if text is None:
+                    return self.send_json(404, {"ok": False, "error": "version not found"})
+                return self.send_json(200, {"ok": True, "text": text})
             if u.path == "/api/output":
-                output_file = V.load_status(item).get("output_file", "PROMPT.md") if item else ""
+                if RS.enabled() and slug:
+                    info = RS.item_info(LIB, APP / "data", RS.db_path(), slug)
+                    output_file = info.get("output_file", "PROMPT.md")
+                else:
+                    output_file = V.load_status(item).get("output_file", "PROMPT.md") if item else ""
                 name = output_file if output_file in OUTPUT_FILES else ""
             else:
                 name = "transcript.md"
+            if RS.enabled() and slug and name:
+                text = RS.output_text(LIB, RS.db_path(), slug, name)
+                if text is None:
+                    return self.send_json(404, {"ok": False, "error": "not found"})
+                return self.send_json(200, {"ok": True, "text": text})
             path = item / name if item else None
             if not path or not name or not path.is_file():
                 return self.send_json(404, {"ok": False, "error": "not found"})
@@ -747,7 +768,10 @@ class Handler(BaseHTTPRequestHandler):
             rel = q.get("path", [""])[0]
             allowed = rel in (*OUTPUT_FILES, "transcript.md", "BLUEPRINT.md") or (
                 "/" in rel and rel.split("/")[0] in ("inputs", "attachments"))
-            path = item_file_path(item, rel) if item and allowed else None
+            if RS.enabled():
+                path = RS.file_path(LIB, RS.db_path(), slug, rel) if slug and allowed else None
+            else:
+                path = item_file_path(item, rel) if item and allowed else None
             if not path:
                 return self.send_json(404, {"ok": False, "error": "file not found"})
             body = path.read_bytes()
@@ -939,6 +963,9 @@ class Handler(BaseHTTPRequestHandler):
             stamp = time.strftime("%Y%m%d-%H%M%S")
             dest = APP / "trash" / f"{stamp}-{item.name}"
             shutil.move(str(item), str(dest))
+            if RS.enabled():
+                import store_write
+                store_write.soft_delete(item)
             # Stamp the entry time so the purge grace period starts now, not at the
             # source file's original mtime.
             try:
@@ -979,6 +1006,14 @@ def start_trash_sweep():
 if __name__ == "__main__":
     if not (SCRIPTS / "pipeline.py").is_file():
         sys.exit("ERROR: scripts/pipeline.py missing")
+    if RS.enabled():
+        # Create/upgrade the schema before the first request touches it.
+        import store
+        s = store.Store(RS.db_path())
+        try:
+            s.initialize()
+        finally:
+            s.close()
     start_trash_sweep()
     print(f"video2solution → http://127.0.0.1:{PORT}  (Ctrl+C to stop)", flush=True)
     ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
