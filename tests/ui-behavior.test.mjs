@@ -158,6 +158,17 @@ try {
   assert.match(rendered(current), /current/, 'the picker marks the current version')
   console.log('reader version picker: OK')
 
+  // Search is case-insensitive (S6 regression guard).
+  S.items = [baseItem({title: 'Guide Demo'})]
+  S.query = 'GUIDE'
+  out = rendered(LibraryApp({actions: {}}))
+  assert.match(out, /Guide Demo/, 'capitalized query still matches lowercase title text')
+  S.query = 'guide'
+  out = rendered(LibraryApp({actions: {}}))
+  assert.match(out, /Guide Demo/, 'lowercase query matches')
+  S.query = ''
+  console.log('search case-insensitive: OK')
+
   // Drawers contain no eyebrow kicker class.
   const manualOut = nodesOf(Manual({open: true}))
   const trashOut = nodesOf(Trash({open: true, actions: {}}))
