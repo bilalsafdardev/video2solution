@@ -83,6 +83,14 @@ try {
   assert.match(out, /1 collective output/)
   console.log('bundle row copy: OK')
 
+  // D1: a later version of the same run shows a version chip.
+  S.items = [baseItem({version: 2, version_count: 3})]
+  out = rendered(LibraryApp({actions: {}}))
+  assert.ok(nodesOf(LibraryApp({actions: {}})).some(n =>
+    n.props && n.props.className === 'ver-chip' && n.props.title === 'Version 2 of 3'),
+  'a rerun shows which version it is')
+  console.log('version chip: OK')
+
   // A playlist is one batch header over its child runs; the child is the run.
   S.items = [baseItem({slug: 'p', title: 'My playlist', is_playlist: true, child_count: 1}),
              baseItem({slug: 'p-1', title: 'Lesson one', parent: 'p', is_playlist: true})]
@@ -133,6 +141,22 @@ try {
     .filter(n => n.type === 'a' && n.props.download === 'a.md')
   assert.equal(downloadLinks.length, 2, 'each file row has a download link')
   console.log('reader files and downloads: OK')
+
+  // D1: the reader can switch between saved versions of the deliverable.
+  S.activeTab = 'output'
+  S.reader = {title: 'Demo', kind: 'Output', text: 'current', outputType: 'guide',
+    files: [], runId: 'run-2', versionRun: 'run-2',
+    versions: [{run_id: 'run-1', version: 1, state: 'ready'},
+               {run_id: 'run-2', version: 2, state: 'ready'}]}
+  const versionNodes = nodesOf(Reader({actions: {}}))
+  const picker = versionNodes.find(n => n.type === 'select'
+    && n.props['aria-label'] === 'Deliverable version')
+  assert.ok(picker, 'a version picker appears when there is more than one version')
+  assert.equal(nodesOf(picker).filter(n => n.type === 'option').length, 2,
+    'every version is an option')
+  const current = nodesOf(picker).find(n => n.type === 'option' && n.props.value === 'run-2')
+  assert.match(rendered(current), /current/, 'the picker marks the current version')
+  console.log('reader version picker: OK')
 
   // Drawers contain no eyebrow kicker class.
   const manualOut = nodesOf(Manual({open: true}))

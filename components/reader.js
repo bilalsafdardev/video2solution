@@ -97,6 +97,15 @@ export function Reader({actions}) {
     <div className="panel-head reader-head">
       <h2 title=${data.title || 'Reader'}>${data.title || 'Reader'}</h2>
       <span className="head-actions">
+        ${!S.currentDoc && activeTab === 'output' && (data.versions?.length || 0) > 1 && html`
+          <select className="version-select" aria-label="Deliverable version"
+                  value=${data.versionRun || data.runId || ''}
+                  onChange=${e => actions.showVersion(e.target.value)}>
+            ${data.versions.map(v => html`
+              <option key=${v.run_id} value=${v.run_id}>
+                v${v.version}${v.run_id === data.runId ? ' — current' : ''} · ${v.state}
+              </option>`)}
+          </select>`}
         ${!S.currentDoc && activeTab !== 'files' && html`
           <button className="btn small" type="button" aria-expanded=${Boolean(S.leafOpen)}
                   onClick=${() => actions.toggleLeaf()}>

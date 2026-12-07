@@ -109,21 +109,39 @@ const actions = {
           S.reader = {...S.reader, files:[]}
         } else {
           const result = await api('/api/item?slug=' + encodeURIComponent(S.current))
-          S.reader = {...S.reader, files:result.files || [], warnings:result.warnings || []}
+          S.reader = {...S.reader, files:result.files || [], warnings:result.warnings || [],
+            versions:result.versions || [], runId:result.run_id || S.reader.runId || null}
         }
       } else {
         const path = S.currentDoc
           ? '/api/document?id=' + encodeURIComponent(S.currentDoc)
           : `/api/${tab === 'output' ? 'output' : 'transcript'}?slug=` + encodeURIComponent(S.current)
+            + (tab === 'output' && S.reader.versionRun && S.reader.versionRun !== S.reader.runId
+              ? '&run=' + encodeURIComponent(S.reader.versionRun) : '')
         const result = await api(path)
         S.reader = {...S.reader, text:result.ok ? result.text : `No ${tab} yet — ${result.error || 'pending'}`}
         if (!S.currentDoc) {
           const info = await api('/api/item?slug=' + encodeURIComponent(S.current))
-          S.reader = {...S.reader, warnings:info.warnings || []}
+          S.reader = {...S.reader, warnings:info.warnings || [],
+            versions:info.versions || [], runId:info.run_id || S.reader.runId || null,
+            versionRun: S.reader.versionRun || info.run_id || null}
         }
       }
     } catch (error) {
       S.reader = {...S.reader, text:`Could not load ${tab}: ${error.message}`, files:[]}
+    }
+    notify()
+  },
+  async showVersion(runId) {
+    if (!S.current || !runId) return
+    S.reader = {...S.reader, versionRun:runId}
+    try {
+      const result = await api('/api/output?slug=' + encodeURIComponent(S.current)
+        + '&run=' + encodeURIComponent(runId))
+      S.reader = {...S.reader, text:result.ok ? result.text
+        : `No deliverable for that version — ${result.error || 'empty'}`}
+    } catch (error) {
+      S.reader = {...S.reader, text:'Could not load that version: ' + error.message}
     }
     notify()
   },
@@ -139,6 +157,7 @@ const actions = {
     S.reader = {
       title:item.title || slug, kind:kind || 'Item', outputType:item.output_type || 'Deliverable',
       text:'Loading…', files:[],
+      runId:item.run_id || null, versionRun:item.run_id || null, versions:[],
       zip:'/api/files.zip?slug=' + encodeURIComponent(slug),
     }
     S.drawerTrigger = document.activeElement

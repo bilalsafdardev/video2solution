@@ -77,6 +77,10 @@ function RowItem({ item, actions }) {
                 onClick=${() => actions.select(item.slug)}>
           <span className="t" title=${item.title || item.slug}>${item.title || item.slug}</span>
         </button>
+        ${Number(item.version || 1) > 1 && html`
+          <span className="ver-chip" title=${`Version ${item.version} of ${item.version_count}`}>
+            v${item.version}
+          </span>`}
         <div className="acts">
           <button className="menu-btn" type="button" aria-label="Run actions"
                   onClick=${e => actions.openMenu(e, {kind:'item', item})}>
