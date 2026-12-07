@@ -288,8 +288,11 @@ def complete(prompt, system=None, model=None, max_tokens=2048):
         missing_groq = code == "missing_key" or "no GROQ_API_KEY" in exc.reason
         oversized = code == "oversized" or "request too large" in exc.reason
         rate_limited = code == "rate_limit" or exc.status == 429
+        truncated = code == "truncated" or getattr(exc, "truncated", False)
         provider_down = exc.retryable and exc.provider == "groq"
-        if ((rate_limited or missing_groq or oversized or provider_down)
+        # Truncation/oversize/rate-limit can be provider-specific; try the other
+        # free provider once when a key is configured. No loop.
+        if ((rate_limited or missing_groq or oversized or provider_down or truncated)
                 and _key("OPENROUTER_API_KEY")):
             _reserve(prompt, system, max_tokens, provider="openrouter")
             return openrouter_complete(prompt, system=system, max_tokens=max_tokens)
