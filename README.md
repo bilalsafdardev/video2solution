@@ -79,7 +79,7 @@ ends in `-direct`.
 | `docs/ARCHITECTURE.md` | architecture map (has an accuracy banner; verify in code) |
 | `.env.example` | environment template — copy to `.env` |
 | `server.py` | local HTTP backend, job registry, static routes |
-| `scripts/` | `pipeline.py`, `ingest.py`, `documents.py`, `prompt_master.py`, `extract_intent.py`, `vslib.py`, `ai_client.py`, `chunk_extractor.py`, `document_builder.py`, `trash.py`, `purge_trash.py` |
+| `scripts/` | `pipeline.py`, `ingest.py`, `documents.py`, `extract_intent.py`, `vslib.py`, `ai_client.py`, `chunk_extractor.py`, `document_builder.py`, `trash.py`, `purge_trash.py` |
 | `library/` | all video/playlist items (moved inside this project) |
 | `data/` | `documents.json`, `records.json`, copied documents |
 | `trash/` | recoverable removals |
