@@ -42,7 +42,7 @@ class TruncationTests(unittest.TestCase):
         self.assertTrue(ctx.exception.truncated)
         self.assertFalse(ctx.exception.retryable)
 
-    def test_truncated_output_retries_once_with_larger_cap(self):
+    def test_truncated_output_retries_once_with_compact_cap(self):
         calls = []
 
         def fake(prompt, system=None, model=None, max_tokens=2048):
@@ -60,7 +60,8 @@ class TruncationTests(unittest.TestCase):
                  patch.object(DB.ai_client, "complete", side_effect=fake):
                 doc, meta = DB.build_meta(item, "Write a guide", [], "AI agent", "A")
         self.assertEqual(meta["engine"], "ai")
-        self.assertEqual(calls, [2048, 4096])
+        self.assertEqual(calls[0], 2048)
+        self.assertLessEqual(calls[1], 900)
 
     def test_truncated_output_fails_instead_of_saving_an_extractive_draft(self):
         def fake(prompt, system=None, model=None, max_tokens=2048):

@@ -82,11 +82,11 @@ class ResumeTests(unittest.TestCase):
             real = CX.extract_chunk
             calls = {"n": 0}
 
-            def flaky(chunk, instruction, target, workflow):
+            def flaky(chunk, instruction, target, workflow, template=None):
                 calls["n"] += 1
                 if calls["n"] == 3:
                     raise ValueError("chunk 3 boom")
-                return real(chunk, instruction, target, workflow)
+                return real(chunk, instruction, target, workflow, template=template)
 
             with patch.object(CX, "extract_chunk", side_effect=flaky):
                 with self.assertRaises(ValueError):
@@ -158,7 +158,7 @@ class SafetyAndIntegrationTests(unittest.TestCase):
             item = Path(tmp) / "item"
             item.mkdir()
             res = CX.run_chunked(item, t, [], "Write setup instructions for my Hermes vault wiki.",
-                                 "Hermes", "A")
+                                 "Hermes", "A", template="hermes-vault")
         self.assertIn("### Source-grounded vault facts", res["compiled"])
         self.assertIn("raw sources", res["compiled"])
 
@@ -181,11 +181,11 @@ class SafetyAndIntegrationTests(unittest.TestCase):
             real = CX.extract_chunk
             calls = {"n": 0}
 
-            def flaky(chunk, instruction, target, workflow):
+            def flaky(chunk, instruction, target, workflow, template=None):
                 calls["n"] += 1
                 if calls["n"] == 2:
                     raise ValueError("chunk 2 boom")
-                return real(chunk, instruction, target, workflow)
+                return real(chunk, instruction, target, workflow, template=template)
 
             with patch.object(CX, "extract_chunk", side_effect=flaky):
                 with self.assertRaises(ValueError):

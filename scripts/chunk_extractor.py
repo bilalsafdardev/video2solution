@@ -115,9 +115,9 @@ def _scrub(text):
                      if not X._has_secret_shape(ln))
 
 
-def extract_chunk(chunk, instruction, target, workflow):
+def extract_chunk(chunk, instruction, target, workflow, template=None):
     """One chunk's extraction, in the shared dialect. Local, deterministic."""
-    raw = X.extract_lines(chunk["lines"], instruction, target, workflow)
+    raw = X.extract_lines(chunk["lines"], instruction, target, workflow, template=template)
     body = "\n".join(
         line for line in raw.splitlines()
         if not line.startswith(("## Extraction", "Target:", "Treat transcript and document text"))
@@ -266,7 +266,7 @@ def _stats(chunks, sig, reused):
             "chunks_reused": reused, "sig": sig}
 
 
-def run_chunked(item, transcript, pairs, instruction, target, workflow, force=False):
+def run_chunked(item, transcript, pairs, instruction, target, workflow, force=False, template=None):
     """Write per-chunk .md evidence + a manifest, then compile. Returns the pieces."""
     item = Path(item)
     out_dir = item / CHUNK_DIR
@@ -295,7 +295,7 @@ def run_chunked(item, transcript, pairs, instruction, target, workflow, force=Fa
         i = c["index"]
         if i in texts:
             continue
-        text = extract_chunk(c, instruction, target, workflow)
+        text = extract_chunk(c, instruction, target, workflow, template=template)
         V.atomic_write_text(out_dir / f"chunk-{i:02d}.md", text)
         texts[i] = text
         V.atomic_write_text(index_path, _manifest(sig, chunks, sorted(texts), complete=False))

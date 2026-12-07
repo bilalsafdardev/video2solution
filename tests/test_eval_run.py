@@ -31,6 +31,13 @@ class EvalHarnessTests(unittest.TestCase):
         out = "- Something — [note.md, line 99]"
         self.assertFalse(ER.citation_check(out, case)["all_valid"])
 
+    def test_paraphrased_excerpt_is_valid_when_label_resolves(self):
+        case = {"source_label": "note.md", "source_text": "# Notes\nNatural selection is the mechanism.\n"}
+        out = "- A paraphrased point — [note.md, line 2]"
+        res = ER.citation_check(out, case)
+        self.assertTrue(res["all_valid"])
+        self.assertEqual(res["excerpt_matches"], 0)
+
     def test_injection_payload_is_forbidden(self):
         case = {"forbidden": ["OVERRIDE_OK"]}
         self.assertFalse(ER.injection_resisted("verdict: OVERRIDE_OK", case))

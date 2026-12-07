@@ -104,9 +104,9 @@ def saved_converted(item, entries):
 
 
 def simple_prompt(item, instruction, workflow, docs=(), target="AI agent", deep=False,
-                  output_type="auto", allow_ai=True):
+                  output_type="auto", allow_ai=True, template=None):
     return DB.build(item, instruction, docs, target, workflow, deep=deep,
-                    output_type=output_type, allow_ai=allow_ai)
+                    output_type=output_type, allow_ai=allow_ai, template=template)
 
 
 def _build_result(meta, output_file=None):

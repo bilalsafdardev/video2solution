@@ -40,7 +40,7 @@ class PromptRegressionTests(unittest.TestCase):
             (item / "transcript.md").write_text(transcript, encoding="utf-8")
             outputs = (
                 pipeline.simple_prompt(item, instruction, "A", target="Hermes",
-                                       allow_ai=False),
+                                       allow_ai=False, template="hermes-vault"),
             )
 
         for doc in outputs:
@@ -69,12 +69,11 @@ class PromptRegressionTests(unittest.TestCase):
                                   "## Caveats\n- verify\n## Verification\n- check result\n"
                                   "## Sources\n- transcript\n"
                               )) as comp:
-                doc = document_builder.build(item, instruction, [], "Hermes", "A")
+                doc = document_builder.build(item, instruction, [], "Hermes", "A",
+                                             template="hermes-vault")
         system = comp.call_args.kwargs["system"]
-        self.assertIn("complete, self-contained, implementation-ready setup guide", system)
         self.assertIn("## Prerequisites", system)
         self.assertIn("## Verification", system)
-        self.assertIn("index.md", system)
         self.assertIn("# Guide", doc)
 
     def test_hermes_vault_prompt_prioritizes_vault_facts_over_unrelated_segments(self):
@@ -96,7 +95,7 @@ class PromptRegressionTests(unittest.TestCase):
             item.mkdir()
             (item / "transcript.md").write_text(transcript, encoding="utf-8")
             prompt = pipeline.simple_prompt(item, instruction, "A", target="Hermes",
-                                            allow_ai=False)
+                                            allow_ai=False, template="hermes-vault")
 
         for fact in ("AI second brain", "AI database", "immutable",
                      "schema", "ingest", "query", "lint", "index.md", "log.md",

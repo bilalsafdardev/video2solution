@@ -69,17 +69,27 @@ def find_by_hash(digest):
 
 
 def to_markdown(path, out):
-    exe = shutil.which("markitdown")
-    if not exe:
-        return None
-    try:
-        p = subprocess.run([exe, str(path), "-o", str(out)],
-                           capture_output=True, text=True, timeout=180)
-        if p.returncode == 0 and out.is_file() and out.stat().st_size > 0:
+    path, out = Path(path), Path(out)
+    if _run_converter("markitdown", [str(path), "-o", str(out)], out):
+        return out
+    # markitdown may ship without its [pdf] extra. pdftotext is part of the
+    # system poppler already used for reading PDFs, so use it as a local
+    # fallback instead of failing the whole run.
+    if path.suffix.lower() == ".pdf":
+        if _run_converter("pdftotext", ["-layout", str(path), str(out)], out):
             return out
-    except (OSError, subprocess.TimeoutExpired):
-        pass
     return None
+
+
+def _run_converter(name, argv, out):
+    exe = shutil.which(name)
+    if not exe:
+        return False
+    try:
+        p = subprocess.run([exe, *argv], capture_output=True, text=True, timeout=180)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return p.returncode == 0 and out.is_file() and out.stat().st_size > 0
 
 
 def register(path, owner=None, force=False, topic=None):

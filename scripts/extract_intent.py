@@ -98,31 +98,13 @@ def _has_cue(text, cue):
     return bool(re.search(r"\b" + re.escape(cue) + r"\w*\b", text))
 
 
-def _setup_request(instruction):
-    lower = " ".join(str(instruction or "").split()).lower()
-    return bool(re.search(r"\b(?:setup|set up|install|configure)\b", lower)
-                and re.search(r"\b(?:guide|instructions?|how to|steps?)\b", lower))
-
-
-def _hermes_vault_setup(instruction):
-    lower = " ".join(str(instruction or "").split()).lower()
-    return _setup_request(lower) and bool(
-        re.search(r"\bhermes\b", lower)
-        and re.search(r"\b(?:vault|wiki|knowledge base)\b", lower)
-    )
-
-
-def _is_hermes(target):
-    return "hermes" in str(target or "").strip().lower()
-
-
 VAULT_REQUIRED_RESULT = _VAULT_TEMPLATE.get("required_result", ())
 
 
 def agent_instructions(instruction, target="AI agent", template=None):
     """Tell the target agent to synthesize evidence into the requested deliverable."""
     task = " ".join(str(instruction or "").split()).lower()
-    hermes = _is_hermes(target)
+    hermes = "hermes" in str(target or "").strip().lower()
     doc_hint = ("current Hermes documentation" if hermes
                 else "the current documentation for the agent or runtime you are using")
     lines = [
@@ -134,7 +116,7 @@ def agent_instructions(instruction, target="AI agent", template=None):
         f"Do not invent facts, commands, paths, capabilities, or certainty. Mark missing details [verify] and check {doc_hint} or the local environment before giving implementation-specific instructions.",
     ]
     explicit = str(template or "") == "hermes-vault"
-    if (explicit or (hermes and _hermes_vault_setup(task))) and VAULT_REQUIRED_RESULT:
+    if explicit and VAULT_REQUIRED_RESULT:
         lines.extend(("", "## Required Result", *VAULT_REQUIRED_RESULT))
     return "\n".join(lines)
 
@@ -169,8 +151,7 @@ def extract_lines(labelled_lines, instruction="", target="AI agent", workflow="A
     recomputed here, so chunked extraction keeps the original file's numbering
     and each fact keeps its real source name.
     """
-    vault_setup = (str(template or "") == "hermes-vault"
-                   or (_is_hermes(target) and _hermes_vault_setup(instruction)))
+    vault_setup = str(template or "") == "hermes-vault"
     buckets = {section: [] for section in SECTION_CUES}
     seen = {section: set() for section in SECTION_CUES}
     chunks_seen = set()
