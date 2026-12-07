@@ -12,12 +12,12 @@ Code-level review, 29 Nov 2026. Evidence tags: *read* = from reading the code (e
 
 ## Decisions I need from you
 
-- **D1, same source with a new instruction:** keep every deliverable as its own versioned run, or overwrite? S2 adds a safety net either way; S4 needs your answer.
-- **D2, model budget:** which provider and model will do the synthesis, what is the maximum input per call, and what monthly spend ceiling (if any) are you willing to set? Needed for S5. **Decided 2026-11-30: Groq free tier, model `openai/gpt-oss-120b` (current repo default; chosen from Groq's live model list), 16,000 input tokens per call, $0 monthly spend ceiling.** No live or judge calls without explicit approval; S5's baseline runs local/cached only.
+- **D1, same source with a new instruction:** keep every deliverable as its own versioned run, or overwrite? S2 adds a safety net either way; S4 needs your answer. **Decided 2026-11-30: versioned run — a new ULID for every new instruction.**
+- **D2, model budget:** which provider and model will do the synthesis, what is the maximum input per call, and what monthly spend ceiling (if any) are you willing to set? Needed for S5. **Decided 2026-11-30: Groq free tier, `openai/gpt-oss-120b`, 16,000 input tokens/call, $0 monthly ceiling.** No live/judge calls without explicit approval.
 - **D3, citations:** keep `[source, line N]` only, or also add a video deep link (`t=` seconds) so a reader can check the moment in the video? S3 makes line citations correct either way. **Decided 2026-11-29: keep `[source, line N]` only. No deep link.**
-- **D4, test tooling:** may a dev-only browser test dependency (Playwright) be added? Needed for S6.
-- **D5, platform:** is Linux/macOS only acceptable? The code uses `fcntl` and `killpg`.
-- **D6, scope:** what does '3-class product' mean? Its answer decides which features S6 keeps.
+- **D4, test tooling:** may a dev-only browser test dependency (Playwright) be added? Needed for S6. **Decided 2026-11-30: Playwright is already present; no new dependency. Use it for dev-only S6 smoke tests.**
+- **D5, platform:** is Linux/macOS only acceptable? The code uses `fcntl` and `killpg`. **Decided 2026-11-30: yes, Linux/macOS only.**
+- **D6, scope:** what does '3-class product' mean? Its answer decides which features S6 keeps. **Decided 2026-11-30: keep all features; S6 only fixes bugs and brittle tests.** "3-class product" names a bad product, not a target class, so it drives no removals.
 - **Not a decision, do it:** your own UPGRADE-PLAN says a live Groq token was once inside `docs/NORTH-STAR.md`. If that file was ever pushed, shared with a cloud agent, or pasted anywhere, rotate the key.
 
 ## Master brief (paste first, every session)
@@ -156,6 +156,56 @@ Steps, each needing my 'go' after you show the diff and the test output:
  e. Delete: the JSON registries, the legacy-mapping code in the four paths above, legacy_bundle_files, the owner filter, ingest.py attachment handling, records.json.
 Constraints: stdlib only. Never run the migration on my real library without my explicit instruction and a verified backup.
 ```
+
+**Progress (2026-11-30):** design approved. Step (a) complete — `scripts/store.py`
+and `tests/test_store.py` (7 tests). Step (b) complete — `scripts/migrate_to_sqlite.py`
+and `tests/test_migration.py` (6 tests): dry-run is the default, `--apply` backs
+up `library/` and `data/` before writing, ids are stable, nothing is deleted.
+Step (c) complete — `scripts/readstore.py`, `scripts/compare_stores.py`,
+`tests/test_readstore.py` (6 tests); `/api/library`, `/api/documents`,
+`/api/item`, `/api/output` and `/api/file` read from SQLite when
+`V2S_STORE=sqlite`, otherwise unchanged. Comparison on a COPY of the real
+library is in `data/evals/s4-store-diff.json`: 19 differences, all explainable
+(state vocabulary, legacy `bundle` marker, newly listed output rows, and two
+legacy file-size rows). Step (d) complete — `scripts/store_write.py` + `tests/test_write_store.py`
+(7 tests): `V2S_STORE=sqlite` routes every `V.set_state` write through the store;
+a changed instruction creates a new ULID (D1 = versioned runs), an unchanged one
+reuses the run; state changes follow the written transition table; remove soft-
+deletes the run.
+
+Step (e) complete — `scripts/retire_legacy.py` + `tests/test_retire_legacy.py`
+(4 tests). Legacy mapping in `/api/library`, `/api/item`, `/api/documents`,
+`bundles.find_duplicate`, `ingest.py` attachments and `vslib.record` is bypassed
+when `V2S_STORE=sqlite`. Registry files are **moved to `trash/legacy-<stamp>/`**,
+never deleted; retirement refuses without the flag, a backup and migrated rows.
+The legacy code is gated, not physically removed, because the real library has
+not been migrated and legacy mode is still the default.
+
+**P2 port (2026-12-07):** S4 was ported onto the P1 tree instead of rebased
+(rebase would rewrite history). Fixes on the ported code:
+
+- `migrate_to_sqlite` no longer builds `data/data/documents/...`; both the old
+  `documents/<id>.md` and current `data/documents/<id>.md` shapes normalize to
+  the app-root-relative form.
+- Read store resolves both item-relative and app-root files, so legacy bundle
+  documents download again while the visible `path` stays `inputs/<name>`.
+- File order matches legacy (inputs, attachments, deliverable, transcript,
+  BLUEPRINT, legacy documents by registration order); `outputs.length` and the
+  legacy `bundle: "documents"` marker are restored.
+- `readstore.input_hashes` feeds `bundles.find_duplicate` in store mode, where
+  `documents.json` is retired.
+- `server.py` initializes the schema at startup when `V2S_STORE=sqlite`.
+- D1 UI: rows show a `vN` chip; the reader shows a version picker backed by
+  `/api/output?run=<run_id>`.
+- On a superseding instruction, `store_write` snapshots the previous
+  deliverable into `history/` **before** it is overwritten and repoints the old
+  run at that copy.
+
+Verification: `compare_stores.py` on a copy of the real library now reports
+**0 differences** (was 19). Full suites: 293 Python tests OK; all Node tests
+rc=0. Dry-run migration reports 2 runs, 2 sources, 7 files, 4 groups and writes
+no DB. A temp-copy server on `V2S_PORT=8902` served library, item, output and
+version requests from SQLite; port 8765 was never used.
 
 ## S5 — Measure quality, then rebuild evidence extraction
 

@@ -158,6 +158,10 @@ While it runs, `stage` shows progress: `transcribing → documents → prompting
 - Click a row to open the **Reader** (selected deliverable / Transcript / Files).
   Every file has a **Download** link; **Download all (.zip)** saves the whole item
   or a whole document topic in one archive.
+- **Versions:** a rerun with a *new instruction* never overwrites the old
+  deliverable. The row shows a `vN` chip, and the Reader's **Version** picker
+  shows every saved version; the previous one is kept in the item's `history/`
+  folder. A retry of the same instruction reuses the same version.
 - **Groups:** open **Filters → Groups**. Use the kind selector and
   **New topic group** to create a group, then **Groups** to open the manager.
   Each group has **Rename** and **Delete** actions; deleting a group keeps its
