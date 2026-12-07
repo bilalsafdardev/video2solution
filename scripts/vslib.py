@@ -67,11 +67,11 @@ load_env()
 
 # Stage machine for Workflow A (full) and B (direct).
 STAGES = ["queued", "transcribing", "documents", "prompting", "ready",
-          "failed", "cancelled", "removed"]
+          "failed", "cancelled"]
 STAGE_LABELS = {
     "queued": "Queued", "transcribing": "Transcribing", "documents": "Documents",
     "prompting": "Building prompt", "ready": "Ready", "failed": "Failed",
-    "cancelled": "Stopped", "removed": "Removed",
+    "cancelled": "Stopped",
 }
 
 # Canonical run state, written as `state` (the approved S4 enum).
