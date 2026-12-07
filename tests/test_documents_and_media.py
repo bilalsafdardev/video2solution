@@ -197,8 +197,9 @@ class DocumentBuilderTests(unittest.TestCase):
         big = "### Purpose\n" + "\n".join(f"- fact {i}" for i in range(50))
         big += "\n### Steps / process\n" + "\n".join(f"- step {i}" for i in range(50))
         out = document_builder._brief(big)
-        self.assertLessEqual(out.count("- fact"), 4)
-        self.assertLessEqual(out.count("- step"), 4)
+        cap = document_builder.BRIEF_BULLETS_PER_SECTION
+        self.assertLessEqual(out.count("- fact"), cap)
+        self.assertLessEqual(out.count("- step"), cap)
         self.assertLess(len(out), document_builder.SOURCE_BRIEF_CHARS + 200)
 
     def test_permanent_ai_error_does_not_save_an_extractive_final(self):

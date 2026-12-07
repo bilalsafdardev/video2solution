@@ -28,7 +28,7 @@ except Exception:  # pragma: no cover - optional dependency
 MAX_SOURCE_CHARS = 60_000
 # Groq's free tier caps at 8000 tokens/minute. Keep the model input far below that.
 SOURCE_BRIEF_CHARS = 12_000
-BRIEF_BULLETS_PER_SECTION = 4
+BRIEF_BULLETS_PER_SECTION = 20
 MAX_OUTPUT_TOKENS = 2048
 PROMPT_VERSION = "6"
 PROVIDER = "groq"
@@ -129,6 +129,9 @@ def _brief(extraction, limit=SOURCE_BRIEF_CHARS, instruction=""):
         r"[a-z0-9]+", str(instruction or "").lower())) - _EVIDENCE_STOPWORDS
     lines = []
     omitted = 0
+    def _n(s):
+        return re.sub(r"\s+", " ", str(s or "").lower()).strip()
+    kept_set = set()
     for name, rows in sections.items():
         if wanted:
             ranked = sorted(enumerate(rows),
@@ -140,8 +143,27 @@ def _brief(extraction, limit=SOURCE_BRIEF_CHARS, instruction=""):
             omitted += len(rows)
             continue
         lines.append(f"### {name}")
-        lines.extend(f"- {r}" for r in keep)
+        for r in keep:
+            lines.append(f"- {r}")
+            kept_set.add(_n(r))
         omitted += max(0, len(rows) - len(keep))
+    # Preserve high-signal stat/number lines that ranking missed.
+    extras = []
+    for rows in sections.values():
+        for row in rows:
+            key = _n(row)
+            if key in kept_set:
+                continue
+            if re.search(r"\b\d[\d,]{3,}\b", str(row)):
+                extras.append(row)
+                kept_set.add(key)
+            if len(extras) >= 6:
+                break
+        if len(extras) >= 6:
+            break
+    if extras:
+        lines.append("### Key facts")
+        lines.extend(f"- {r}" for r in extras)
     if omitted:
         lines.append(f"- … [{omitted} evidence omitted from the source brief]")
     return _cap("\n".join(lines), limit)
@@ -272,7 +294,16 @@ _EVIDENCE_STOPWORDS = frozenset(
 
 def _relevance_score(line, wanted):
     words = set(re.findall(r"[a-z0-9]+", str(line).lower())) - _EVIDENCE_STOPWORDS
-    return len(words & wanted)
+    score = len(words & wanted)
+    lower = str(line or "").lower()
+    # Keep headings/lesson labels/rules that carry key terms.
+    if re.search(r"\b(?:lesson|rule|takeaway|principle|step|checklist|north star|metric|key|routing|golden|scoped|api|eval)\b", lower):
+        score += 3
+    if re.match(r"\s*(?:lesson\s+\d+|[#]{1,3}\s|\d+\.)", str(line or ""), re.I):
+        score += 2
+    if re.search(r"\b\d[\d,]{2,}\b", str(line or "")):
+        score += 2
+    return score
 
 
 def _fit_request(instruction, intent, brief, workflow, system, reserve, budget, repair_note=""):
