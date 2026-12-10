@@ -58,6 +58,21 @@ class EvalHarnessTests(unittest.TestCase):
         self.assertFalse(result["live"])
         self.assertIn("coverage", result["scores"])
 
+    def test_cache_is_mode_aware(self):
+        """A cache entry saved under one evidence_mode must not replay for another."""
+        case = dict(ER.load_cases()[0])
+        case = {**case, "id": "test-mode-cache"}
+        try:
+            ER._store_output(case, "cached output", "full")
+            self.assertIsNone(ER._cached_output(case, "heuristic"))
+            self.assertEqual(ER._cached_output(case, "full"), "cached output")
+            legacy = {"id": "test-mode-cache", "output": "legacy output"}
+            (ER.CACHE / "test-mode-cache.json").write_text(json.dumps(legacy))
+            self.assertEqual(ER._cached_output(case, "heuristic"), "legacy output")
+            self.assertIsNone(ER._cached_output(case, "mapreduce"))
+        finally:
+            (ER.CACHE / "test-mode-cache.json").unlink(missing_ok=True)
+
 
 if __name__ == "__main__":
     unittest.main()

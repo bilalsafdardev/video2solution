@@ -105,12 +105,33 @@ def _local_output(case):
     return DB._brief(extraction, instruction=case["instruction"])
 
 
-def _cached_output(case):
+def _cached_output(case, evidence_mode="heuristic"):
+    """Cached model output for this case.
+
+    The cache records which evidence_mode produced each entry; an entry saved
+    under a different mode is not a valid replay for this mode, so return None
+    and let the caller fall back to the local pipeline. Legacy entries without
+    a recorded mode are treated as heuristic (the only mode that ever ran).
+    """
     path = CACHE / f"{case['id']}.json"
     if not path.is_file():
         return None
     row = json.loads(path.read_text(encoding="utf-8"))
+    if str(row.get("evidence_mode") or "heuristic") != str(evidence_mode):
+        return None
     return str(row.get("output") or "")
+
+
+def _store_output(case, output, evidence_mode):
+    """Persist a live output with its evidence_mode so replays stay mode-faithful."""
+    CACHE.mkdir(parents=True, exist_ok=True)
+    path = CACHE / f"{case['id']}.json"
+    path.write_text(json.dumps({
+        "id": case["id"],
+        "evidence_mode": str(evidence_mode),
+        "output": str(output or ""),
+        "source": "grounded-local",
+    }, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 def _live_output(case):
@@ -163,10 +184,12 @@ def _judge_score(case, output):
         return None
 
 
-def run_case(case, live=False, judge=False, evidence_mode="heuristic"):
-    cached = _cached_output(case)
+def run_case(case, live=False, judge=False, evidence_mode="heuristic", cache=True):
+    cached = _cached_output(case, evidence_mode)
     if live:
         output, source = _live_output(case), "live"
+        if cache:
+            _store_output(case, output, evidence_mode)
     elif cached is not None:
         output, source = cached, "cache"
     else:
