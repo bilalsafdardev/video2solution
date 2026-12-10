@@ -108,6 +108,27 @@ class DeliverableTypeTests(unittest.TestCase):
                     output_type=DB.GUIDE,
                 )
 
+    def test_nested_bullet_markers_are_flattened(self):
+        raw = "# T\n\n- - Lesson 1. Collect receipts\n- • Use scoped keys\n\n## Sources\n- [transcript, line 1]\n"
+        out = DB._normalize(raw)
+        self.assertNotIn("- -", out)
+        self.assertIn("- Lesson 1. Collect receipts", out)
+        self.assertIn("- Use scoped keys", out)
+
+    def test_repeated_truncation_falls_back_for_any_type(self):
+        """finish_reason=length on every attempt still delivers a grounded document."""
+        err = DB.ai_client.AIError(
+            "truncated", retryable=False, provider="groq", status=200, truncated=True)
+        with patch.object(DB, "ai_available", return_value=True), \
+             patch.object(DB.ai_client, "complete", side_effect=[err, err, err]) as complete:
+            text, meta = DB.build_meta(
+                self.item, "Write a guide", [], "AI agent", "A", output_type=DB.GUIDE
+            )
+        self.assertEqual(complete.call_count, 3)
+        self.assertEqual(meta["engine"], "rule-fallback")
+        self.assertIn("## Prerequisites", text)
+        self.assertTrue(DB.is_complete(text, DB.GUIDE))
+
     def test_pipeline_writes_selected_artifact_name(self):
         with patch.object(DB, "AI_ENABLED", False):
             result = pipeline.build_prompt(

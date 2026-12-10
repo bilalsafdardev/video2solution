@@ -63,7 +63,9 @@ class TruncationTests(unittest.TestCase):
         self.assertEqual(calls[0], 2048)
         self.assertLessEqual(calls[1], 900)
 
-    def test_truncated_output_fails_instead_of_saving_an_extractive_draft(self):
+    def test_repeated_truncation_falls_back_to_grounded_rule_document(self):
+        """P3: after retries are exhausted the run delivers a rule-based grounded
+        document (engine=rule-fallback) instead of failing the whole run."""
         def fake(prompt, system=None, model=None, max_tokens=2048):
             raise ai_client.AIError("truncated", retryable=False, truncated=True)
 
@@ -71,8 +73,9 @@ class TruncationTests(unittest.TestCase):
             item = self._item(tmp)
             with patch.object(DB, "ai_available", return_value=True), \
                  patch.object(DB.ai_client, "complete", side_effect=fake):
-                with self.assertRaisesRegex(RuntimeError, "truncated"):
-                    DB.build_meta(item, "Write a guide", [], "AI agent", "A")
+                doc, meta = DB.build_meta(item, "Write a guide", [], "AI agent", "A")
+        self.assertEqual(meta["engine"], "rule-fallback")
+        self.assertIn("## Prerequisites", doc)
 
 
 class AtomicWriteTests(unittest.TestCase):

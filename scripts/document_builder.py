@@ -437,6 +437,8 @@ def _normalize(text):
         raise ValueError("empty AI document")
     if not text.startswith("#"):
         text = "# Deliverable\n\n" + text
+    # Flatten nested bullet markers ("- - ", "- • ") the model sometimes emits.
+    text = re.sub(r"(?m)^(\s*)[-*]\s+([-*•])\s+", r"\1- ", text)
     if FOOTER not in text:
         text = text.rstrip() + "\n\n" + FOOTER
     return text.rstrip() + "\n"
@@ -829,10 +831,13 @@ def build_meta(item, instruction, docs, target, workflow, allow_ai=True, deep=Fa
                                    "Use 6-10 short bullets total, keep citations, no preamble.")
                     doc = None
                     continue
-                if getattr(exc, "truncated", False) and intent == NOTE:
+                if getattr(exc, "truncated", False):
                     # Free-tier models can keep truncating long outputs. Fall back to a
-                    # grounded deterministic note so the run still delivers a complete result.
-                    doc = _normalize(_deterministic_note_from_brief(brief, title))
+                    # grounded deterministic document from the extracted evidence so the
+                    # run still delivers a complete result for every deliverable type.
+                    doc = build_rule_based(item, instruction, docs, target, workflow,
+                                           intent=intent, extraction=extraction,
+                                           template=template)
                     ai_fallback = True
                 else:
                     raise RuntimeError(f"AI deliverable generation failed: {_error_note(exc)}") from exc
