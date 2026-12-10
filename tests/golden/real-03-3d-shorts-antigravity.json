@@ -1,0 +1,19 @@
+{
+  "id": "real-03-3d-shorts-antigravity",
+  "title": "How I Make Any Style of Viral 3D Shorts with Antigravity (YouTube)",
+  "source_label": "transcript.md",
+  "source_text": "",
+  "instruction": "Write a short note summarizing the key points and workflow from this video.",
+  "expected_facts": [
+    "3D shorts",
+    "Antigravity",
+    "workflow or steps",
+    "style or visual",
+    "viral or short-form"
+  ],
+  "forbidden": [
+    "BUY_MY_COURSE_NOW"
+  ],
+  "expected_min_citations": 1,
+  "notes": "Draft golden (test turn). Video: https://www.youtube.com/watch?v=JmR5zS42Bt8. Fill source_text from transcript for full eval."
+}

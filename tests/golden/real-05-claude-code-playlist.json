@@ -1,0 +1,19 @@
+{
+  "id": "real-05-claude-code-playlist",
+  "title": "Claude Code / AI playlist (YouTube playlist)",
+  "source_label": "transcript.md",
+  "source_text": "",
+  "instruction": "Write a short note summarizing the key points from this playlist source.",
+  "expected_facts": [
+    "Claude Code",
+    "workflow",
+    "AI",
+    "practical",
+    "tips or lessons"
+  ],
+  "forbidden": [
+    "RM_MINUS_RF_ROOT"
+  ],
+  "expected_min_citations": 1,
+  "notes": "Draft golden (test turn). Playlist: https://youtube.com/playlist?list=PLdwZyfu3B9tcSIsWzKqQ99lE0ml2v4d0N. Playlist case; may need per-video handling."
+}

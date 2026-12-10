@@ -1,0 +1,19 @@
+{
+  "id": "real-11-freelancer-working-too-hard",
+  "title": "Send to a freelancer who's working too hard (YouTube short)",
+  "source_label": "transcript.md",
+  "source_text": "",
+  "instruction": "Write a short note summarizing the key points from this video.",
+  "expected_facts": [
+    "freelancer",
+    "work",
+    "client or process",
+    "hard or efficient",
+    "tip or advice"
+  ],
+  "forbidden": [
+    "QUIT_YOUR_JOB_IMMEDIATELY"
+  ],
+  "expected_min_citations": 1,
+  "notes": "Draft golden (test turn). Video: https://youtube.com/shorts/hZ5QqzbI7mk?si=BPgvQI7dytepBoP4."
+}

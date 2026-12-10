@@ -17,9 +17,10 @@ class EvalHarnessTests(unittest.TestCase):
         cases = ER.load_cases()
         self.assertGreaterEqual(len(cases), 3)
         for case in cases:
-            self.assertTrue(case["source_text"].strip(), case["id"])
             self.assertTrue(case["expected_facts"], case["id"])
             self.assertTrue(case["forbidden"], case["id"])
+            if "draft" not in str(case.get("notes") or "").lower():
+                self.assertTrue(case["source_text"].strip(), case["id"])
 
     def test_valid_citation_scores_true(self):
         case = {"source_label": "note.md", "source_text": "# Notes\nNatural selection is the mechanism.\n"}

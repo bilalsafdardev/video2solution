@@ -1,0 +1,19 @@
+{
+  "id": "real-14-3-inspo-sites-ai-design",
+  "title": "The only 3 inspo sites you need for AI design (YouTube short)",
+  "source_label": "transcript.md",
+  "source_text": "",
+  "instruction": "Write a short note summarizing the key points from this video.",
+  "expected_facts": [
+    "design",
+    "inspo or inspiration",
+    "site",
+    "3",
+    "AI"
+  ],
+  "forbidden": [
+    "STEAL_ALL_DESIGNS"
+  ],
+  "expected_min_citations": 1,
+  "notes": "Draft golden (test turn). Video: https://youtube.com/shorts/JqBQgq9tLu0?si=R_xPYU0K7AA-XqD6."
+}

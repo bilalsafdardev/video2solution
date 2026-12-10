@@ -1,5 +1,6 @@
 import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -67,6 +68,21 @@ class AIClientFallbackTests(unittest.TestCase):
             with self.assertRaisesRegex(ai_client.AIError, "exceeds configured TPM_BUDGET"):
                 ai_client._reserve("prompt", None, max_tokens=20)
         sleep.assert_not_called()
+
+    def test_reserve_waits_for_cooldown_instead_of_failing_fast(self):
+        import rate_limit
+        state_dir = tempfile.mkdtemp()
+        env = patch.dict(os.environ, {
+            "V2S_SHARED_RATE": "1", "V2S_RATE_STATE": str(Path(state_dir) / "state.json")})
+        env.start()
+        try:
+            rate_limit.reset()
+            rate_limit.note_rate_limit("groq_text", "5")
+            with patch.object(ai_client.rate_limit, "reserve", return_value=True) as reserve:
+                ai_client._reserve("p", None, max_tokens=10)
+            reserve.assert_called_once()
+        finally:
+            env.stop()
 
     def test_groq_rate_limit_preserves_retry_after(self):
         with patch.object(ai_client, "_key", return_value="test-key"), \

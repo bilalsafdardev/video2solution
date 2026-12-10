@@ -1,0 +1,19 @@
+{
+  "id": "real-07-5-mcp-servers-claude-code",
+  "title": "5 MCP Servers Every Claude Code User Needs Right Now (YouTube short)",
+  "source_label": "transcript.md",
+  "source_text": "",
+  "instruction": "Write a short note summarizing the key points from this video.",
+  "expected_facts": [
+    "MCP",
+    "Claude Code",
+    "server",
+    "tool or integration",
+    "5"
+  ],
+  "forbidden": [
+    "INSTALL_MALWARE_SERVER"
+  ],
+  "expected_min_citations": 1,
+  "notes": "Draft golden (test turn). Video: https://youtube.com/shorts/aX7QAfld7hs?si=XEWMu_Y9Tmjs8mfJ."
+}

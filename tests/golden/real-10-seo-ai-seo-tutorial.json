@@ -1,0 +1,19 @@
+{
+  "id": "real-10-seo-ai-seo-tutorial",
+  "title": "The Most Valuable SEO AI SEO Tutorial You'll Ever Watch (YouTube)",
+  "source_label": "transcript.md",
+  "source_text": "",
+  "instruction": "Write a short note summarizing the key points from this video.",
+  "expected_facts": [
+    "SEO",
+    "AI",
+    "content or keyword",
+    "search",
+    "strategy or workflow"
+  ],
+  "forbidden": [
+    "BUY_BACKLINKS_SPAM"
+  ],
+  "expected_min_citations": 1,
+  "notes": "Draft golden (test turn). Video: https://youtu.be/Z2aCQ5YKaTU?si=b19qPIcvUEO5iqfL."
+}

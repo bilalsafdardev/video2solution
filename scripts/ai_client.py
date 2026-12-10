@@ -109,11 +109,8 @@ def _reserve(prompt, system, max_tokens, provider="groq"):
     else:
         limits = GROQ_TEXT_LIMITS
         kind = "groq_text"
-    cooling = rate_limit.cooldown_remaining(kind)
-    if cooling > 0:
-        raise AIError(
-            f"{kind} is cooling down for {cooling:.0f}s after a provider rate limit",
-            retryable=True, provider=provider, code="rate_limit")
+    # The shared limiter owns cooldown/RPM/TPM waits: it sleeps until capacity
+    # frees (cooldown, rolling window, daily quota) instead of failing fast.
     try:
         rate_limit.reserve(
             kind, tokens=parts["total"], rpm=limits["rpm"], rpd=limits["rpd"],

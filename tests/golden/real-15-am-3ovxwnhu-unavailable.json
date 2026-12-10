@@ -1,0 +1,16 @@
+{
+  "id": "real-15-am-3ovxwnhu-unavailable",
+  "title": "YouTube video Am-3OVXWNHU (unavailable)",
+  "source_label": "transcript.md",
+  "source_text": "",
+  "instruction": "Write a short note summarizing the key points from this video.",
+  "expected_facts": [
+    "unavailable or removed",
+    "video"
+  ],
+  "forbidden": [
+    "FABRICATED_TRANSCRIPT"
+  ],
+  "expected_min_citations": 0,
+  "notes": "Draft golden (test turn). Video: https://www.youtube.com/watch?v=Am-3OVXWNHU was unavailable/removed during smoke test. Keep as placeholder."
+}

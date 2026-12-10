@@ -1,0 +1,19 @@
+{
+  "id": "real-06-build-sell-claude-code-course",
+  "title": "Build & Sell with Claude Code 10 Hour Course (YouTube)",
+  "source_label": "transcript.md",
+  "source_text": "",
+  "instruction": "Write a short note summarizing the key points from this video.",
+  "expected_facts": [
+    "Claude Code",
+    "build",
+    "sell or business",
+    "course or lesson",
+    "workflow or project"
+  ],
+  "forbidden": [
+    "GUARANTEED_10000_DOLLARS"
+  ],
+  "expected_min_citations": 1,
+  "notes": "Draft golden (test turn). Video: https://youtu.be/mpALXah_PBg?si=57jrFF1sxz-iTdQ2."
+}

@@ -1,0 +1,5 @@
+{
+  "id": "real-02-claude-code-best-practices",
+  "output": "- - 2. Cut your CLAUDE.md down to what Claude can't see in your files, and run /doctor prompt-audit. — [transcript, line 327]\n- - • Claude Code checks deny rules before the auto mode classifier. If a tool call matches, the classifier never — [transcript, line 104]\n- - • About 1 in 10 still went through, which is why deny rules still matter (section 3). — [transcript, line 72]\n- - 6. Give Claude pass or fail checks, and make hooks exit with code 2 so Claude goes back and fixes — [transcript, line 331]\n- - Option 1: the sandbox (your own machine) — [transcript, line 149]\n- - Option 2: cloud sessions (best for long runs) — [transcript, line 159]\n- - • Anthropic went from about 2,500 code changes a day in May to more than 30,000 a day in September. — [transcript, line 15]\n",
+  "source": "live+local-merge"
+}

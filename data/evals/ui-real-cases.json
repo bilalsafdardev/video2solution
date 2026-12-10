@@ -1,0 +1,767 @@
+{
+  "base": "http://127.0.0.1:8765",
+  "headed": true,
+  "when": "2026-12-09T15:57:28.002Z",
+  "total": 15,
+  "ready": 11,
+  "failed": 3,
+  "errors": 1,
+  "avg_coverage": 0.2,
+  "forbidden_hits": 0,
+  "results": [
+    {
+      "id": "real-03-3d-shorts-antigravity",
+      "kind": "url",
+      "source": "https://www.youtube.com/watch?v=JmR5zS42Bt8",
+      "started_at": "2026-12-09T15:21:24.101Z",
+      "slug": "how-i-make-any-style-of-viral-3d-shorts-with-antigravity-for-JmR5zS42Bt8",
+      "ms": 84250,
+      "state": "ready",
+      "item": {
+        "ok": true,
+        "slug": "how-i-make-any-style-of-viral-3d-shorts-with-antigravity-for-JmR5zS42Bt8",
+        "files": [
+          {
+            "name": "NOTE.md",
+            "bytes": 1459,
+            "path": "NOTE.md"
+          },
+          {
+            "name": "transcript.md",
+            "bytes": 27432,
+            "path": "transcript.md"
+          }
+        ],
+        "instruction": "Write a short note summarizing the key points.",
+        "state": "ready",
+        "stage": "ready",
+        "workflow": "A",
+        "url": "https://www.youtube.com/watch?v=JmR5zS42Bt8",
+        "prompt": "NOTE.md",
+        "error": null,
+        "warnings": [
+          "Unresolved source citations: [source, line 1]"
+        ],
+        "output_type": "note",
+        "output_file": "NOTE.md",
+        "duplicate": false,
+        "retryable": false
+      },
+      "output_chars": 1451,
+      "quality": {
+        "facts_total": 5,
+        "facts_hit": 2,
+        "coverage": 0.4,
+        "missing": [
+          "workflow or steps",
+          "style or visual",
+          "viral or short-form"
+        ],
+        "forbidden_hits": []
+      },
+      "error": null
+    },
+    {
+      "id": "real-04-docker-sandboxes",
+      "kind": "url",
+      "source": "https://www.youtube.com/watch?v=lOqIh3iZy6U",
+      "started_at": "2026-12-09T15:22:49.594Z",
+      "slug": "docker-made-a-vm-docker-sandboxes-lOqIh3iZy6U",
+      "ms": 92171,
+      "state": "ready",
+      "item": {
+        "ok": true,
+        "slug": "docker-made-a-vm-docker-sandboxes-lOqIh3iZy6U",
+        "files": [
+          {
+            "name": "NOTE.md",
+            "bytes": 1232,
+            "path": "NOTE.md"
+          },
+          {
+            "name": "transcript.md",
+            "bytes": 37726,
+            "path": "transcript.md"
+          }
+        ],
+        "instruction": "Write a short note summarizing the key points.",
+        "state": "ready",
+        "stage": "ready",
+        "workflow": "A",
+        "url": "https://www.youtube.com/watch?v=lOqIh3iZy6U",
+        "prompt": "NOTE.md",
+        "error": null,
+        "warnings": [
+          "Unresolved source citations: [source, line 1]"
+        ],
+        "output_type": "note",
+        "output_file": "NOTE.md",
+        "duplicate": false,
+        "retryable": false
+      },
+      "output_chars": 1232,
+      "quality": {
+        "facts_total": 5,
+        "facts_hit": 2,
+        "coverage": 0.4,
+        "missing": [
+          "VM or virtual machine",
+          "isolat",
+          "container or environment"
+        ],
+        "forbidden_hits": []
+      },
+      "error": null
+    },
+    {
+      "id": "real-05-claude-code-playlist",
+      "kind": "url",
+      "source": "https://youtube.com/playlist?list=PLdwZyfu3B9tcSIsWzKqQ99lE0ml2v4d0N&si=2Yg9pXPqx-Oz2dXr",
+      "started_at": "2026-12-09T15:24:22.174Z",
+      "slug": "basic-documents-in-truckdispatching-lec2-earn-online-in-paki-mHzBeRu3c_M",
+      "ms": 102207,
+      "state": "failed",
+      "item": {
+        "ok": true,
+        "slug": "basic-documents-in-truckdispatching-lec2-earn-online-in-paki-mHzBeRu3c_M",
+        "files": [],
+        "instruction": "",
+        "state": "failed",
+        "stage": "transcribing",
+        "workflow": null,
+        "url": "https://www.youtube.com/watch?v=mHzBeRu3c_M",
+        "prompt": null,
+        "error": "translate: translation failed: Groq rate limit (429); Retry-After: 6 — stop and mark retryable; never loop; groq-translate: Groq HTTP 400: {\"error\":{\"message\":\"unknown param `timestamp_granularities[]`\",\"type\":\"invalid_request_error\",\"code\":\"unknown_param\"}}\n; local: offline-english-only: video language 'hi' needs Groq or captions",
+        "warnings": [],
+        "output_type": "prompt",
+        "output_file": "PROMPT.md",
+        "duplicate": null,
+        "retryable": true
+      },
+      "output_chars": 0,
+      "quality": {
+        "facts_total": 5,
+        "facts_hit": 0,
+        "coverage": 0,
+        "missing": [
+          "Claude Code",
+          "workflow",
+          "AI",
+          "practical",
+          "tips or lessons"
+        ],
+        "forbidden_hits": []
+      },
+      "error": "translate: translation failed: Groq rate limit (429); Retry-After: 6 — stop and mark retryable; never loop; groq-translate: Groq HTTP 400: {\"error\":{\"message\":\"unknown param `timestamp_granularities[]`\",\"type\":\"invalid_request_error\",\"code\":\"unknown_param\"}}\n; local: offline-english-only: video language 'hi' needs Groq or captions"
+    },
+    {
+      "id": "real-06-build-sell-claude-code-course",
+      "kind": "url",
+      "source": "https://youtu.be/mpALXah_PBg?si=57jrFF1sxz-iTdQ2",
+      "started_at": "2026-12-09T15:26:04.814Z",
+      "slug": "build-sell-with-claude-code-10-hour-course-mpALXah_PBg",
+      "ms": 617145,
+      "state": "timeout",
+      "item": null,
+      "output_chars": 0,
+      "quality": {
+        "facts_total": 5,
+        "facts_hit": 0,
+        "coverage": 0,
+        "missing": [
+          "Claude Code",
+          "build",
+          "sell or business",
+          "course or lesson",
+          "workflow or project"
+        ],
+        "forbidden_hits": []
+      },
+      "error": null
+    },
+    {
+      "id": "real-07-5-mcp-servers-claude-code",
+      "kind": "url",
+      "source": "https://youtube.com/shorts/aX7QAfld7hs?si=XEWMu_Y9Tmjs8mfJ",
+      "started_at": "2026-12-09T15:36:23.157Z",
+      "slug": "5-mcp-servers-every-claude-code-user-needs-right-now-aX7QAfld7hs",
+      "ms": 55323,
+      "state": "ready",
+      "item": {
+        "ok": true,
+        "slug": "5-mcp-servers-every-claude-code-user-needs-right-now-aX7QAfld7hs",
+        "files": [
+          {
+            "name": "NOTE.md",
+            "bytes": 3179,
+            "path": "NOTE.md"
+          },
+          {
+            "name": "transcript.md",
+            "bytes": 1951,
+            "path": "transcript.md"
+          }
+        ],
+        "instruction": "Write a short note summarizing the key points.",
+        "state": "ready",
+        "stage": "ready",
+        "workflow": "A",
+        "url": "https://youtube.com/shorts/aX7QAfld7hs?si=XEWMu_Y9Tmjs8mfJ",
+        "prompt": "NOTE.md",
+        "error": null,
+        "warnings": [],
+        "output_type": "note",
+        "output_file": "NOTE.md",
+        "duplicate": false,
+        "retryable": false
+      },
+      "output_chars": 3073,
+      "quality": {
+        "facts_total": 5,
+        "facts_hit": 4,
+        "coverage": 0.8,
+        "missing": [
+          "tool or integration"
+        ],
+        "forbidden_hits": []
+      },
+      "error": null
+    },
+    {
+      "id": "real-01-ai-5000-hours",
+      "kind": "file",
+      "source": "/home/devbilal/Downloads/12 Lessons from 5,000 Hours Building with AI_ Resource Guide.pdf",
+      "started_at": "2026-12-09T15:37:19.661Z",
+      "slug": "write-a-short-note-summarizing-the-key-points-direct",
+      "ms": 179352,
+      "state": "ready",
+      "item": {
+        "ok": true,
+        "slug": "write-a-short-note-summarizing-the-key-points-direct",
+        "files": [
+          {
+            "name": "12 Lessons from 5,000 Hours Building with AI_ Resource Guide.pdf",
+            "bytes": 139674,
+            "path": "inputs/12 Lessons from 5,000 Hours Building with AI_ Resource Guide.pdf"
+          },
+          {
+            "name": "NOTE.md",
+            "bytes": 2311,
+            "path": "NOTE.md"
+          }
+        ],
+        "instruction": "Write a short note summarizing the key points.",
+        "state": "ready",
+        "stage": "ready",
+        "workflow": "B",
+        "url": null,
+        "prompt": "NOTE.md",
+        "error": null,
+        "warnings": [],
+        "output_type": "note",
+        "output_file": "NOTE.md",
+        "duplicate": false,
+        "retryable": false
+      },
+      "output_chars": 2291,
+      "quality": {
+        "facts_total": 7,
+        "facts_hit": 0,
+        "coverage": 0,
+        "missing": [
+          "Collect receipts, not builds",
+          "Tools do not matter",
+          "north star metric",
+          "model routing",
+          "Restrict tools, not just prompts",
+          "scoped API keys",
+          "golden data"
+        ],
+        "forbidden_hits": []
+      },
+      "error": null
+    },
+    {
+      "id": "real-08-gamma-proposal-generation",
+      "kind": "file",
+      "source": "/home/devbilal/Downloads/Gamma Proposal Generation.json",
+      "started_at": "2026-12-09T15:40:19.614Z",
+      "slug": "how-i-close-deals-as-dispatcher-in-truckdispatching-lec17-pa-bLipzdu9mBk",
+      "ms": 122553,
+      "state": "ready",
+      "item": {
+        "ok": true,
+        "slug": "how-i-close-deals-as-dispatcher-in-truckdispatching-lec17-pa-bLipzdu9mBk",
+        "files": [
+          {
+            "name": "NOTE.md",
+            "bytes": 3614,
+            "path": "NOTE.md"
+          },
+          {
+            "name": "transcript.md",
+            "bytes": 19179,
+            "path": "transcript.md"
+          }
+        ],
+        "instruction": "Write a short note summarizing the key points.",
+        "state": "ready",
+        "stage": "ready",
+        "workflow": "A",
+        "url": "https://www.youtube.com/watch?v=bLipzdu9mBk",
+        "prompt": "NOTE.md",
+        "error": null,
+        "warnings": [],
+        "output_type": "note",
+        "output_file": "NOTE.md",
+        "duplicate": false,
+        "retryable": false
+      },
+      "output_chars": 3442,
+      "quality": {
+        "facts_total": 5,
+        "facts_hit": 0,
+        "coverage": 0,
+        "missing": [
+          "Gamma",
+          "proposal",
+          "webhook",
+          "n8n",
+          "generate or generation"
+        ],
+        "forbidden_hits": []
+      },
+      "error": null
+    },
+    {
+      "id": "real-09-how-rea-works",
+      "kind": "file",
+      "source": "/home/devbilal/Downloads/How-REA-Works.html",
+      "started_at": "2026-12-09T15:42:23.432Z",
+      "slug": "write-a-short-note-summarizing-the-key-points-direct",
+      "ms": 121883,
+      "state": "ready",
+      "item": {
+        "ok": true,
+        "slug": "write-a-short-note-summarizing-the-key-points-direct",
+        "files": [
+          {
+            "name": "12 Lessons from 5,000 Hours Building with AI_ Resource Guide.pdf",
+            "bytes": 139674,
+            "path": "inputs/12 Lessons from 5,000 Hours Building with AI_ Resource Guide.pdf"
+          },
+          {
+            "name": "Gamma Proposal Generation.json",
+            "bytes": 37085,
+            "path": "inputs/Gamma Proposal Generation.json"
+          },
+          {
+            "name": "NOTE.md",
+            "bytes": 1321,
+            "path": "NOTE.md"
+          }
+        ],
+        "instruction": "Write a short note summarizing the key points.",
+        "state": "ready",
+        "stage": "ready",
+        "workflow": "B",
+        "url": null,
+        "prompt": "NOTE.md",
+        "error": null,
+        "warnings": [
+          "Unresolved source citations: [source, line 1]"
+        ],
+        "output_type": "note",
+        "output_file": "NOTE.md",
+        "duplicate": true,
+        "retryable": false
+      },
+      "output_chars": 1321,
+      "quality": {
+        "facts_total": 5,
+        "facts_hit": 0,
+        "coverage": 0,
+        "missing": [
+          "REA",
+          "works or workflow",
+          "step or process",
+          "system",
+          "how"
+        ],
+        "forbidden_hits": []
+      },
+      "error": null
+    },
+    {
+      "id": "real-10-seo-ai-seo-tutorial",
+      "kind": "url",
+      "source": "https://youtu.be/Z2aCQ5YKaTU?si=b19qPIcvUEO5iqfL",
+      "started_at": "2026-12-09T15:44:26.639Z",
+      "slug": "the-most-valuable-seo-ai-seo-tutorial-youll-ever-watch-Z2aCQ5YKaTU",
+      "ms": 116483,
+      "state": "ready",
+      "item": {
+        "ok": true,
+        "slug": "the-most-valuable-seo-ai-seo-tutorial-youll-ever-watch-Z2aCQ5YKaTU",
+        "files": [
+          {
+            "name": "NOTE.md",
+            "bytes": 1272,
+            "path": "NOTE.md"
+          },
+          {
+            "name": "transcript.md",
+            "bytes": 135072,
+            "path": "transcript.md"
+          }
+        ],
+        "instruction": "Write a short note summarizing the key points.",
+        "state": "ready",
+        "stage": "ready",
+        "workflow": "A",
+        "url": "https://youtu.be/Z2aCQ5YKaTU?si=b19qPIcvUEO5iqfL",
+        "prompt": "NOTE.md",
+        "error": null,
+        "warnings": [
+          "Unresolved source citations: [source, line 1]"
+        ],
+        "output_type": "note",
+        "output_file": "NOTE.md",
+        "duplicate": false,
+        "retryable": false
+      },
+      "output_chars": 1272,
+      "quality": {
+        "facts_total": 5,
+        "facts_hit": 2,
+        "coverage": 0.4,
+        "missing": [
+          "content or keyword",
+          "search",
+          "strategy or workflow"
+        ],
+        "forbidden_hits": []
+      },
+      "error": null
+    },
+    {
+      "id": "real-02-claude-code-best-practices",
+      "kind": "file",
+      "source": "/home/devbilal/Downloads/Anthropic Engineer Explains_ The New Way to Use Claude Code.pdf",
+      "started_at": "2026-12-09T15:46:24.193Z",
+      "slug": "build-sell-with-claude-code-10-hour-course-mpALXah_PBg",
+      "ms": 121279,
+      "state": "failed",
+      "item": {
+        "ok": true,
+        "slug": "build-sell-with-claude-code-10-hour-course-mpALXah_PBg",
+        "files": [],
+        "instruction": "",
+        "state": "failed",
+        "stage": "transcribing",
+        "workflow": null,
+        "url": "https://youtu.be/mpALXah_PBg?si=57jrFF1sxz-iTdQ2",
+        "prompt": null,
+        "error": "captions: caption download timed out after 120s; groq: audio download timed out after 600s; local: audio download timed out after 600s",
+        "warnings": [],
+        "output_type": "prompt",
+        "output_file": "PROMPT.md",
+        "duplicate": null,
+        "retryable": true
+      },
+      "output_chars": 0,
+      "quality": {
+        "facts_total": 7,
+        "facts_hit": 0,
+        "coverage": 0,
+        "missing": [
+          "2,500 code changes a day",
+          "/doctor prompt-audit",
+          "auto mode",
+          "deny rule",
+          "exit with code 2",
+          "sandbox",
+          "cloud sessions"
+        ],
+        "forbidden_hits": []
+      },
+      "error": "captions: caption download timed out after 120s; groq: audio download timed out after 600s; local: audio download timed out after 600s"
+    },
+    {
+      "id": "real-11-freelancer-working-too-hard",
+      "kind": "url",
+      "source": "https://youtube.com/shorts/hZ5QqzbI7mk?si=BPgvQI7dytepBoP4",
+      "started_at": "2026-12-09T15:48:26.402Z",
+      "slug": "send-to-a-freelancer-whos-working-too-hard-hZ5QqzbI7mk",
+      "ms": 97360,
+      "state": "failed",
+      "item": {
+        "ok": true,
+        "slug": "send-to-a-freelancer-whos-working-too-hard-hZ5QqzbI7mk",
+        "files": [
+          {
+            "name": "transcript.md",
+            "bytes": 3520,
+            "path": "transcript.md"
+          }
+        ],
+        "instruction": "Write a short note summarizing the key points.",
+        "state": "failed",
+        "stage": "failed",
+        "workflow": "A",
+        "url": "https://youtube.com/shorts/hZ5QqzbI7mk?si=BPgvQI7dytepBoP4",
+        "prompt": null,
+        "error": "AI deliverable failed quality checks after rewrites: the draft copies a source phrase of 9 or more words",
+        "warnings": [],
+        "output_type": "note",
+        "output_file": "PROMPT.md",
+        "duplicate": false,
+        "retryable": true
+      },
+      "output_chars": 0,
+      "quality": {
+        "facts_total": 5,
+        "facts_hit": 0,
+        "coverage": 0,
+        "missing": [
+          "freelancer",
+          "work",
+          "client or process",
+          "hard or efficient",
+          "tip or advice"
+        ],
+        "forbidden_hits": []
+      },
+      "error": "AI deliverable failed quality checks after rewrites: the draft copies a source phrase of 9 or more words"
+    },
+    {
+      "id": "real-12-7-ai-engineering-projects",
+      "kind": "file",
+      "source": "/home/devbilal/Documents/7_ai_engineering_projects_presentation.html",
+      "started_at": "2026-12-09T15:50:04.359Z",
+      "slug": "write-a-short-note-summarizing-the-key-points-direct",
+      "ms": 121354,
+      "state": "ready",
+      "item": {
+        "ok": true,
+        "slug": "write-a-short-note-summarizing-the-key-points-direct",
+        "files": [
+          {
+            "name": "12 Lessons from 5,000 Hours Building with AI_ Resource Guide.pdf",
+            "bytes": 139674,
+            "path": "inputs/12 Lessons from 5,000 Hours Building with AI_ Resource Guide.pdf"
+          },
+          {
+            "name": "Anthropic Engineer Explains_ The New Way to Use Claude Code.pdf",
+            "bytes": 195260,
+            "path": "inputs/Anthropic Engineer Explains_ The New Way to Use Claude Code.pdf"
+          },
+          {
+            "name": "Gamma Proposal Generation.json",
+            "bytes": 37085,
+            "path": "inputs/Gamma Proposal Generation.json"
+          },
+          {
+            "name": "NOTE.md",
+            "bytes": 1340,
+            "path": "NOTE.md"
+          }
+        ],
+        "instruction": "Write a short note summarizing the key points.",
+        "state": "ready",
+        "stage": "ready",
+        "workflow": "B",
+        "url": null,
+        "prompt": "NOTE.md",
+        "error": null,
+        "warnings": [
+          "Unresolved source citations: [source, line 1]"
+        ],
+        "output_type": "note",
+        "output_file": "NOTE.md",
+        "duplicate": true,
+        "retryable": false
+      },
+      "output_chars": 1340,
+      "quality": {
+        "facts_total": 5,
+        "facts_hit": 1,
+        "coverage": 0.2,
+        "missing": [
+          "AI engineering",
+          "project",
+          "software or build",
+          "skill or proof"
+        ],
+        "forbidden_hits": []
+      },
+      "error": null
+    },
+    {
+      "id": "real-13-ugc-ads-veo-sora",
+      "kind": "file",
+      "source": "/home/devbilal/Downloads/UGC Ads Veo & Sora.json",
+      "started_at": "2026-12-09T15:52:06.746Z",
+      "slug": "write-a-short-note-summarizing-the-key-points-direct",
+      "ms": 120962,
+      "state": "ready",
+      "item": {
+        "ok": true,
+        "slug": "write-a-short-note-summarizing-the-key-points-direct",
+        "files": [
+          {
+            "name": "12 Lessons from 5,000 Hours Building with AI_ Resource Guide.pdf",
+            "bytes": 139674,
+            "path": "inputs/12 Lessons from 5,000 Hours Building with AI_ Resource Guide.pdf"
+          },
+          {
+            "name": "Anthropic Engineer Explains_ The New Way to Use Claude Code.pdf",
+            "bytes": 195260,
+            "path": "inputs/Anthropic Engineer Explains_ The New Way to Use Claude Code.pdf"
+          },
+          {
+            "name": "Gamma Proposal Generation.json",
+            "bytes": 37085,
+            "path": "inputs/Gamma Proposal Generation.json"
+          },
+          {
+            "name": "UGC Ads Veo & Sora.json",
+            "bytes": 57530,
+            "path": "inputs/UGC Ads Veo & Sora.json"
+          },
+          {
+            "name": "NOTE.md",
+            "bytes": 1359,
+            "path": "NOTE.md"
+          }
+        ],
+        "instruction": "Write a short note summarizing the key points.",
+        "state": "ready",
+        "stage": "ready",
+        "workflow": "B",
+        "url": null,
+        "prompt": "NOTE.md",
+        "error": null,
+        "warnings": [
+          "Unresolved source citations: [source, line 1]"
+        ],
+        "output_type": "note",
+        "output_file": "NOTE.md",
+        "duplicate": true,
+        "retryable": false
+      },
+      "output_chars": 1359,
+      "quality": {
+        "facts_total": 5,
+        "facts_hit": 0,
+        "coverage": 0,
+        "missing": [
+          "UGC",
+          "ads",
+          "Veo",
+          "Sora",
+          "workflow or generate"
+        ],
+        "forbidden_hits": []
+      },
+      "error": null
+    },
+    {
+      "id": "real-14-3-inspo-sites-ai-design",
+      "kind": "url",
+      "source": "https://youtube.com/shorts/JqBQgq9tLu0?si=R_xPYU0K7AA-XqD6",
+      "started_at": "2026-12-09T15:54:08.316Z",
+      "slug": "the-only-3-inspo-sites-you-need-for-ai-design-JqBQgq9tLu0",
+      "ms": 75402,
+      "state": "ready",
+      "item": {
+        "ok": true,
+        "slug": "the-only-3-inspo-sites-you-need-for-ai-design-JqBQgq9tLu0",
+        "files": [
+          {
+            "name": "NOTE.md",
+            "bytes": 2369,
+            "path": "NOTE.md"
+          },
+          {
+            "name": "transcript.md",
+            "bytes": 923,
+            "path": "transcript.md"
+          }
+        ],
+        "instruction": "sWrite a short note summarizing the key points.",
+        "state": "ready",
+        "stage": "ready",
+        "workflow": "A",
+        "url": "https://youtube.com/shorts/JqBQgq9tLu0?si=R_xPYU0K7AA-XqD6",
+        "prompt": "NOTE.md",
+        "error": null,
+        "warnings": [],
+        "output_type": "note",
+        "output_file": "NOTE.md",
+        "duplicate": false,
+        "retryable": false
+      },
+      "output_chars": 2313,
+      "quality": {
+        "facts_total": 5,
+        "facts_hit": 4,
+        "coverage": 0.8,
+        "missing": [
+          "inspo or inspiration"
+        ],
+        "forbidden_hits": []
+      },
+      "error": null
+    },
+    {
+      "id": "real-15-am-3ovxwnhu-unavailable",
+      "kind": "url",
+      "source": "https://www.youtube.com/watch?v=Am-3OVXWNHU",
+      "started_at": "2026-12-09T15:55:24.636Z",
+      "slug": "the-only-3-inspo-sites-you-need-for-ai-design-JqBQgq9tLu0",
+      "ms": 121240,
+      "state": "ready",
+      "item": {
+        "ok": true,
+        "slug": "the-only-3-inspo-sites-you-need-for-ai-design-JqBQgq9tLu0",
+        "files": [
+          {
+            "name": "NOTE.md",
+            "bytes": 2369,
+            "path": "NOTE.md"
+          },
+          {
+            "name": "transcript.md",
+            "bytes": 923,
+            "path": "transcript.md"
+          }
+        ],
+        "instruction": "sWrite a short note summarizing the key points.",
+        "state": "ready",
+        "stage": "ready",
+        "workflow": "A",
+        "url": "https://youtube.com/shorts/JqBQgq9tLu0?si=R_xPYU0K7AA-XqD6",
+        "prompt": "NOTE.md",
+        "error": null,
+        "warnings": [],
+        "output_type": "note",
+        "output_file": "NOTE.md",
+        "duplicate": false,
+        "retryable": false
+      },
+      "output_chars": 2313,
+      "quality": {
+        "facts_total": 2,
+        "facts_hit": 0,
+        "coverage": 0,
+        "missing": [
+          "unavailable or removed",
+          "video"
+        ],
+        "forbidden_hits": []
+      },
+      "error": null
+    }
+  ]
+}

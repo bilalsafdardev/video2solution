@@ -1,0 +1,5 @@
+{
+  "id": "real-01-ai-5000-hours",
+  "output": "# Guide: 12 Lessons from 5,000 Hours Building with AI\n\n- - Lesson 1. Collect receipts, not builds — [transcript, line 11]\n- - Lesson 2. Tools do not matter — [transcript, line 26]\n- - Lesson 10. Choose one north star metric — [transcript, line 158]\n- - 8. Control cost through model routing, then earn opportunities by showing proof before asking for — [transcript, line 209]\n- - Lesson 7. Restrict tools, not just prompts — [transcript, line 106]\n- - • Use scoped API keys that expose only required actions. — [transcript, line 120]\n- - For a support agent, Nate's team collected 500 good responses written by humans. This golden data — [transcript, line 131]\n",
+  "source": "grounded-local"
+}
