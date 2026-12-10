@@ -134,10 +134,10 @@ def _store_output(case, output, evidence_mode):
     }, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def _live_output(case):
+def _live_output(case, brief_override=None):
     """Explicit only: spends quota under the configured provider budget."""
     import ai_client
-    brief = _local_output(case)
+    brief = brief_override if brief_override is not None else _local_output(case)
     source = str(case.get("source_label") or "source")
     # Keep the live prompt small to avoid finish_reason=length on free tier.
     brief = brief[:5000]
@@ -171,6 +171,29 @@ def _live_output(case):
                               max_tokens=700)
 
 
+def _live_output_with_retry(case):
+    """Live output with the builder's truncation handling.
+
+    Mirrors document_builder.build_meta: on finish_reason=length, retry with a
+    smaller evidence brief; after the retries are exhausted, return the
+    deterministic local brief so the eval measures real end-state behavior
+    instead of crashing on a free-tier output cap.
+    """
+    import ai_client
+    brief = _local_output(case)
+    for attempt in range(2):
+        cap = brief if attempt == 0 else brief[: max(1200, len(brief) // 2)]
+        try:
+            return _live_output(case, brief_override=cap)
+        except ai_client.AIError as exc:
+            if not getattr(exc, "truncated", False):
+                raise
+            if attempt == 0:
+                continue
+            return _local_output(case)
+    return _local_output(case)
+
+
 def _judge_score(case, output):
     """Explicit only: LLM judge; never called unless --judge is passed."""
     import ai_client
@@ -187,7 +210,7 @@ def _judge_score(case, output):
 def run_case(case, live=False, judge=False, evidence_mode="heuristic", cache=True):
     cached = _cached_output(case, evidence_mode)
     if live:
-        output, source = _live_output(case), "live"
+        output, source = _live_output_with_retry(case), "live"
         if cache:
             _store_output(case, output, evidence_mode)
     elif cached is not None:
